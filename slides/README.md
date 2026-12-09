@@ -69,6 +69,7 @@ slides/
     ├── highlight.typ   # #highlight-code: step-by-step line highlighting
     ├── kbd.typ         # #kbd: keyboard keys (like <kbd> in Docusaurus)
     ├── shell.typ       # drawings shared by 06 and 07 (word chips, exit codes, debug-run, ...)
+    ├── files.typ       # files on the slides: code-file, debug-code, tok (07, 10)
     ├── 01_intro/       # one folder per lecture
     └── 02_file_management/
         ├── main.typ    # deck entry point
@@ -82,6 +83,9 @@ there.
 `shell.typ` is not re-exported by `slides.typ`: its short names (`w`, `label`,
 `arrow`, ...) would clash with the helpers of other decks. The shell decks
 import it from their `common.typ` with `#import "/src/shell.typ": *`.
+
+`files.typ` is not re-exported either; a deck imports the helpers it needs:
+`#import "/src/files.typ": code-file, debug-code, tok`.
 
 ## Adding a lecture
 
@@ -173,6 +177,12 @@ fn write(block: usize, data: [u8; 512]);
 `start:` delays the first step and `offset:` shifts the block's line numbers,
 so a long listing can be split into columns while the steps keep using the
 line numbers of the whole listing.
+
+**Files** — every file shown on a slide gets a frame with its name in a
+gray title bar: `#code-file("hello.c")[```c ...```]`. To walk through a
+file like in a debugger (line numbers, an arrow and a bar on the current
+lines), use `#debug-code(steps)[```ini ...```]` with one array of line
+numbers per step (`name:` sets the title bar). Both come from `files.typ`.
 
 **Keyboard keys** — `#kbd("q")` draws a key cap, the same look as `<kbd>`
 on the website (Docusaurus); combine keys with `+`, e.g.
