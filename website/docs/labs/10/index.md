@@ -371,7 +371,8 @@ Dec 08 08:02:13 fedora NetworkManager[1032]: <info>  [1796709733.1851] manager: 
 | `-f`                                    | follows: prints the new lines as they come, until <kbd>Ctrl</kbd>+<kbd>C</kbd> |
 | `-b`                                    | messages from a specific boot; `-b -1`: the previous boot                                 |
 | `-p err`                                | only the errors, and worse; `-p warning`: the warnings too                     |
-| `--since "1 hour ago"`, `--since 10:00` | only from that time                                                            |
+| `--since "1 hour ago"`, `--since 10:00` | only the messages from that time, or newer                                     |
+| `--until 10:30`                         | only the messages up to that time, or older                                    |
 | `-t <NAME>`                             | only the lines of one program name, the word before `[PID]`                    |
 | `-g <TEXT>`                             | only the lines that contain the text, like `grep`                              |
 
