@@ -146,7 +146,7 @@ systemd takes care of **units**: anything that it can start and stop. The name o
 | `.socket`  | a socket that starts its service at the first connection | `cups.socket` (printing)                |
 | `.timer`   | starts a service at given times, like an alarm clock     | `fstrim.timer`                          |
 | `.target`  | a group of units, and a step of the boot                 | `multi-user.target`, `graphical.target` |
-| `.mount`   | a mounted file system                                    | `tmp.mount`                             |
+| `.mount`   | a file system mounted on a folder                                    | `tmp.mount`                             |
 | `.device`  | a device that the kernel found                           | `dev-nvme0n1.device`, `dev-sda.device`  |
 
 A unit is **active** (it runs, or it is in effect), **inactive**, or **failed** (it stopped because of an error).
@@ -240,7 +240,7 @@ Dec 08 08:02:13 fedora NetworkManager[1032]: <info>  [1796709733.1851] manager: 
 | `Loaded`       | the unit file; `enabled`: it starts at every boot; `preset`: what the distribution chose for it     |
 | `Drop-In`      | files that change the unit ([Drop-ins](#changing-a-unit-drop-ins)); Fedora adds this one everywhere |
 | `Active`       | the state, and since when: `active (running)`, `inactive (dead)`, `failed`                          |
-| `Main PID`     | the main process of the service                                                                     |
+| `Main PID`     | the PID of the program of `ExecStart=`, and its name                                                                     |
 | `CGroup`       | **every** process of the service, its children too: `stop` stops them all                           |
 | the last lines | the last lines of its log ([Logs](#logs-journalctl))                                                |
 
@@ -365,11 +365,11 @@ Dec 08 08:02:13 fedora NetworkManager[1032]: <info>  [1796709733.1851] manager: 
 
 | Option                                  | What it shows                                                                  |
 | --------------------------------------- | ------------------------------------------------------------------------------ |
-| `-u <UNIT>`                             | only the lines of one unit; you may give several `-u`                          |
+| `-u <UNIT>`                             | only the messages of the specified unit; you may give several `-u`                          |
 | `-n 20`                                 | only the last 20 lines                                                         |
 | `-e`                                    | jumps to the end, in `less`                                                    |
 | `-f`                                    | follows: prints the new lines as they come, until <kbd>Ctrl</kbd>+<kbd>C</kbd> |
-| `-b`                                    | only since this boot; `-b -1`: the boot before                                 |
+| `-b`                                    | messages from a specific boot; `-b -1`: the previous boot                                 |
 | `-p err`                                | only the errors, and worse; `-p warning`: the warnings too                     |
 | `--since "1 hour ago"`, `--since 10:00` | only from that time                                                            |
 | `-t <NAME>`                             | only the lines of one program name, the word before `[PID]`                    |
@@ -423,7 +423,7 @@ WantedBy=<TARGET>
 
 | Key                          | What it means                                                                                               |
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `Description=`               | the name of the service in `systemctl status` and in the journal                                            |
+| `Description=`               | a short description, shown next to the name of the unit in `systemctl status` and in the journal;                                            |
 | `ExecStart=`                 | the command; write the **full path** of the program                                                         |
 | `User=`                      | the user that runs it; without it, `root`                                                                   |
 | `Restart=on-failure`         | when the program crashes or fails, systemd starts it again (`no`: never; `always`: also after a clean exit) |
@@ -531,12 +531,12 @@ Dec 08 10:18:40 fedora systemd[1]: Failed to start hello.service - Say hello eve
 - `Restart=on-failure` tried again, 5 times in a row, then gave up: `Start request repeated too quickly`. After you fix
   the file, `sudo systemctl reset-failed hello` makes systemd forget the failures, and `start` works again.
 
-| Exit status | What it means                                                         |
-| ----------- | --------------------------------------------------------------------- |
-| `203/EXEC`  | the program cannot run: a wrong path, no `x` permission, no `#!` line |
-| `217/USER`  | the user of `User=` does not exist                                    |
-| `1/FAILURE` | the program ran, and exited with the code `1`: read its own messages  |
-| `9/KILL`    | it was killed by a signal, here `SIGKILL` (`code=killed`)             |
+| Exit status | Who set it  | What it means                                                                                                             |
+| ----------- | ----------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `203/EXEC`  | systemd     | the program never ran: a wrong path, no `x` permission, no `#!` line                   |
+| `217/USER`  | systemd     | the program never ran: the user of `User=` does not exist                                                                 |
+| `1/FAILURE` | the program | the program ran, and exited with the code `1`; another code shows as a number (`3`): read its own messages in the journal |
+| `9/KILL`    | a signal    | the program was killed by a signal (`code=killed`): `9/KILL` is `SIGKILL`                        |
 
 ## The Network Is a Service
 
@@ -1035,8 +1035,9 @@ graphical.target @6.084s
 :::danger
 
 Use `sudo systemctl` only on the services that you create: never stop, disable or mask the services of the system (the
-only exceptions are `restart NetworkManager`, in exercise 12, and `reload NetworkManager`, in exercise 15). Change the
-network only inside the containers and in the connections `lab10` and `lab10b`, never on the card of your computer.
+only exceptions are `restart NetworkManager`, in exercise 12 and challenge 43, and `reload NetworkManager`, in
+exercise 15). Change the network only inside the containers and in the connections `lab10`, `lab10b` and `exam`, never
+on the card of your computer.
 
 :::
 
@@ -1445,7 +1446,7 @@ Steps.
 
     1. list the names of the system bus that have no process; how many are there?
     2. run `hostnamectl`, then find `org.freedesktop.hostname1` in the list, at once and a minute later;
-    3. find the state of `systemd-hostnamed.service` at boot, and what started it;
+    3. find whether `systemd-hostnamed.service` starts at boot, and what started it now;
     4. list the names on your session bus, and find the process that has `org.freedesktop.systemd1` there.
 
     <details className="reveal">
@@ -1462,8 +1463,8 @@ Steps.
        `org.freedesktop.timedate1` and `org.freedesktop.locale1`.
     2. At once: a PID, the process `systemd-hostnam` (15 characters of `systemd-hostnamed`), the unit
        `systemd-hostnamed.service`; a minute later: `(activatable)` again.
-    3. `systemctl is-enabled systemd-hostnamed`: `static`; the bus asked systemd to start it, for the call of
-       `hostnamectl`.
+    3. `systemctl is-enabled systemd-hostnamed`: `static`, so it never starts at boot by itself; the bus asked systemd
+       to start it, for the call of `hostnamectl`.
     4. `busctl --user list`: the names of the programs of your session; `org.freedesktop.systemd1` is your own
        `systemd --user` (`ps -o pid,user,args -p <PID>`), not PID 1.
 
@@ -1583,7 +1584,22 @@ Steps.
 
     <details className="reveal">
     <summary>Check</summary>
+    1. `sudo mkdir -p /srv/lab10/www`, `sudo chown student /srv/lab10/www`,
+       `echo '<h1>My notes</h1>' > /srv/lab10/www/index.html`.
+    2. `systemctl cat notes` (any description is right):
 
+       ```ini
+       [Unit]
+       Description=My notes on port 8080
+
+       [Service]
+       ExecStart=/usr/bin/python3 -m http.server 8080 --directory /srv/lab10/www
+       User=student
+       Restart=on-failure
+
+       [Install]
+       WantedBy=multi-user.target
+       ```
     3. `sudo systemctl enable --now notes`.
     4. `curl -s http://localhost:8080/`: `<h1>My notes</h1>`; `journalctl -u notes`: `"GET / HTTP/1.1" 200 -`,
        `code 404, message File not found` and `"GET /missing.html HTTP/1.1" 404 -`.
@@ -1624,7 +1640,7 @@ Steps.
     `notes` does not have this line. Find out why, and fix it without changing `notes.service`.
     <small>→ [Changing a Unit](#changing-a-unit-drop-ins) · [Troubleshooting](#troubleshooting)</small>
 
-    1. run the command of `notes` in your terminal, on port `8081`, for a moment;
+        1. run the command of `notes` in your terminal, on port `8081`, then stop it with <kbd>Ctrl</kbd>+<kbd>C</kbd>;
     2. look for the line `Serving HTTP` in the journal of `notes`;
     3. set the variable `PYTHONUNBUFFERED` to `1` for `notes`, restart it, and look again.
 
@@ -1640,8 +1656,13 @@ Steps.
 
     1. `Serving HTTP on 0.0.0.0 port 8081 (http://0.0.0.0:8081/) ...`.
     2. `journalctl -u notes -g Serving` prints `-- No entries --`.
-    3. `sudo systemctl edit notes` with `Environment=PYTHONUNBUFFERED=1`; after the restart, the journal has
-       `Serving HTTP on 0.0.0.0 port 8080 ...`.
+    3. `sudo systemctl edit notes`, with these lines; after `sudo systemctl restart notes`, the journal has
+       `Serving HTTP on 0.0.0.0 port 8080 ...`:
+
+       ```ini
+       [Service]
+       Environment=PYTHONUNBUFFERED=1
+       ```
 
     **Why:** when the output is not a terminal, Python keeps the standard output in a buffer, and writes it only when
     the buffer is full or the program ends; the requests go to the standard error, which it writes at once.
@@ -1662,7 +1683,14 @@ Steps.
     1. `Failed to restart notes.service: Unit notes.service has a bad unit file setting.`; `journalctl -u notes -e`:
        `Service has more than one ExecStart= setting, ...`; `ss -tln` shows that the old process still listens on
        `8080`.
-    2. An empty `ExecStart=` line before the new one; `PYTHONUNBUFFERED=1` stays.
+        2. An empty `ExecStart=` line before the new one; `PYTHONUNBUFFERED=1` stays:
+
+       ```ini
+       [Service]
+       Environment=PYTHONUNBUFFERED=1
+       ExecStart=
+       ExecStart=/usr/bin/python3 -m http.server 8081 --directory /srv/lab10/www
+       ```
     3. `ss -tln`: `8081`, and no `8080`; `curl -s http://localhost:8081/`: `<h1>My notes</h1>`.
 
     </details>
@@ -1673,8 +1701,9 @@ Steps.
 
     1. write `/usr/local/bin/polite.sh`, which prints `started`, then sleeps in a loop, and prints `bye` and exits
        when it gets `SIGTERM`; write `polite.service` for it; start it and stop it, then read its journal;
-    2. write `stubborn.sh` and `stubborn.service`: the same, but the script only prints `no` when it gets `SIGTERM`;
-       make systemd wait only 5 seconds for it; measure how long `systemctl stop` takes, and read the journal;
+    2. write `/usr/local/bin/stubborn.sh` and `stubborn.service`: the same, but the script only prints `no` when it
+       gets `SIGTERM`; make systemd wait only 5 seconds for it; measure how long `systemctl stop` takes, and read the
+       journal;
     3. find how long systemd would wait without your setting.
 
     <details className="reveal">
@@ -1718,7 +1747,8 @@ Steps.
 
     1. 5 starts, then `Start request repeated too quickly` and `failed`.
     2. `StartLimitBurst=` starts in `StartLimitIntervalSec=`: by default, 5 in 10 seconds.
-    3. A start every 5 seconds (`restart counter is at 6, 7, ...`): it never reaches the limit, it tries forever.
+    3. A start every 5 seconds (`restart counter is at 1, 2, 3, ...`: a start by hand begins the count again): it
+       never reaches the limit, it tries forever.
     4. `sudo systemctl stop loop`, `sudo systemctl reset-failed loop`: `systemctl is-failed loop` prints `inactive`.
 
     </details>
@@ -1815,7 +1845,7 @@ Steps.
 
     2. `journalctl -u first -u second -o short-precise`: `first: start`, 3 seconds later `first: done`, then
        `second: start`.
-    3. `second: start` comes at the same time as `first: start`.
+    3. After `sudo systemctl daemon-reload`, `second: start` comes at the same time as `first: start`.
 
     **Why:** `Wants=` says **what** starts, `After=` says **when**.
 
@@ -1832,9 +1862,9 @@ Steps.
     <details className="reveal">
     <summary>Check</summary>
 
-    1. `first` is `failed`, `second` printed `second: start` anyway.
-    2. `A dependency job for second.service failed. See 'journalctl -xe' for details.`; the journal has
-       `Dependency failed for second.service`; `second` did not print anything.
+    1. After `sudo systemctl daemon-reload`: `first` is `failed`, `second` printed `second: start` anyway.
+    2. After `sudo systemctl daemon-reload`: `A dependency job for second.service failed. See 'journalctl -xe' for
+       details.`; the journal has
     3. `first: start`, `first: done`, `second: start`.
 
     </details>
@@ -1950,11 +1980,9 @@ Steps.
 
     </details>
 
-**Clean up**
-
-34. **DHCP, both ways**: Get an address from a DHCP server: by hand, in a container, then permanently, through
-    NetworkManager. <small>→ [The Network Is a Service](#the-network-is-a-service) ·
-    [Asking for an Address](/docs/labs/09#asking-for-an-address-dhclient)</small>
+34. **DHCP, both ways**: Get an address from a DHCP server by hand, in a container; then make NetworkManager the DHCP
+    client of `lab10`, and see what it does when no server answers.
+    <small>→ [The Network Is a Service](#the-network-is-a-service) ·
 
     ```bash
     sudo podman rm -f -t 0 dhcp client &> /dev/null
@@ -2146,7 +2174,7 @@ sudo rm -rf /srv/exam
 
 40. **First the database**: Write two `oneshot` services. `exam-db` sleeps 3 seconds, then adds `db ready` to
     `/srv/exam/order.log`; `exam-app` adds `app started`. `sudo systemctl start exam-app` must start `exam-db`, wait
-    for it, then start `exam-app`; if `exam-db` fails, `exam-app` must not start.
+        for it, then start `exam-app`, every time; if `exam-db` fails, `exam-app` must not start.
 
     <details className="reveal">
     <summary>Check</summary>
@@ -2175,15 +2203,15 @@ sudo rm -rf /srv/exam
             sudo tee /etc/systemd/system/$u.service > /dev/null
     done
     sudo systemctl daemon-reload
-    sudo systemctl start exam-a exam-b exam-c
+        sudo systemctl restart exam-a exam-b exam-c
     ```
 
     <details className="reveal">
     <summary>Check</summary>
 
-    `systemctl --failed`: the failed unit; `systemctl show -p ExecMainStatus --value <UNIT>`: its status;
-    `journalctl -u exam-a -u exam-b -u exam-c -g 'the word'`: the word, and the PID in `exam-job.sh[<PID>]`. The 4
-    lines of `answers.txt` match.
+    `systemctl --failed`: the failed unit; `systemctl show -p ExecMainStatus --value <UNIT>`: its status; the **last**
+    line of `journalctl -u exam-a -u exam-b -u exam-c -g 'the word'`: the word, and the PID in `exam-job.sh[<PID>]`
+    (the lines above it are from earlier runs). The 4 lines of `answers.txt` match.
 
     </details>
 
