@@ -171,6 +171,8 @@ const HLR={
   json:[[String.raw`"(?:\\.|[^"\\])*"(?=\s*:)`,'t'],[String.raw`"(?:\\.|[^"\\])*"`,'s'],[String.raw`\b\d[\d.]*\b|\btrue\b|\bfalse\b`,'n']],
   asm:[[String.raw`#[^\n]*`,'c'],[String.raw`^[.\w]+:`,'t'],[String.raw`\$\w+|%\w+`,'n'],[String.raw`^\s+[a-z]+`,'k'],[String.raw`[\w.]+@PLT`,'f']],
   mkv:[[String.raw`\$\([^)]*\)`,'v'],[String.raw`\$[@<^*?]`,'a'],['%','a']],
+  /* unit files, drop-ins, .nmconnection (lecture 10): [section], key=, # comments */
+  ini:[[String.raw`^[ \t]*[#;][^\n]*`,'c'],[String.raw`^[ \t]*\[[^\]\n]+\]`,'t'],[String.raw`^[ \t]*[A-Za-z][\w.-]*(?=[ \t]*=)`,'v']],
 };
 function hlMake(text){
   return text.split('\n').map(l=>{
@@ -273,7 +275,7 @@ function wShell(root){
     if(r.edit)nano(r.edit);
   }
   function nano(e){
-    const base=e.name.replace(/^.*\//,''), lang=/^(GNU)?[Mm]akefile$/.test(base)?'make':/\.[ch]$/.test(base)?'c':/\.json$/.test(base)?'json':null;
+    const base=e.name.replace(/^.*\//,''), lang=/^(GNU)?[Mm]akefile$/.test(base)?'make':/\.[ch]$/.test(base)?'c':/\.json$/.test(base)?'json':/\.(service|socket|target|timer|mount|conf|nmconnection)$/.test(base)?'ini':null;
     const box=el(`<div class="nano"><div class="nbar">GNU nano (demo) &nbsp; ${esc(e.name)}${e.ro?' [read only]':''}</div><div class="nedit"><pre class="nhl" aria-hidden="true"></pre><textarea spellcheck="false"></textarea></div><div class="nbar nk"><b>^O</b> Write Out &nbsp; <b>^X</b> Exit <span data-n="st"></span></div></div>`);
     const ta=box.querySelector('textarea'), st=box.querySelector('[data-n="st"]'), hp=box.querySelector('.nhl');
     const paint=()=>{hp.innerHTML=(lang?ISOHL(ta.value,lang):hesc(ta.value))+'\n';hp.scrollTop=ta.scrollTop;hp.scrollLeft=ta.scrollLeft};
