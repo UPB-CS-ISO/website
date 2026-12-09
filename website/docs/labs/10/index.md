@@ -1983,6 +1983,7 @@ Steps.
 34. **DHCP, both ways**: Get an address from a DHCP server by hand, in a container; then make NetworkManager the DHCP
     client of `lab10`, and see what it does when no server answers.
     <small>→ [The Network Is a Service](#the-network-is-a-service) ·
+[Asking for an Address](/docs/labs/09#asking-for-an-address-dhclient)</small>
 
     ```bash
     sudo podman rm -f -t 0 dhcp client &> /dev/null
