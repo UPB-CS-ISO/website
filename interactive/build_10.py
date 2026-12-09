@@ -296,6 +296,10 @@ page("children", "The children of PID 1: services", "Services", J(
     quiz("Who is the parent of `NetworkManager`?", ["`bash`", "the kernel", "PID 1, `systemd`", "`gdm`"], 2,
          "Services are started by PID 1: systemd itself forks and execs them, at boot or when they are needed."),
 ))
+page("practice", "Try it: PID 1", "The first process", J(
+    cheat([("`ps -p 1 -o comm=`", "the name of PID 1"), ("`ls -l /sbin/init`, `readlink -f /sbin/init`", "what the kernel runs: a link to systemd"), ("`pstree`", "the tree of the processes, from PID 1")]),
+    term("sd-pid1", "The lab VM: who is PID 1?", cmds=("pstree",)),
+))
 
 
 # ================================================================ 02 services
@@ -403,6 +407,12 @@ page("sysv", "Starting services: then and now", "SysV init and systemd", J(
     p("systemd knows the **dependencies**: a service starts as soon as what it needs is ready, so the boot is shorter."),
     quiz("Why does systemd boot faster than SysV init?", ["it is written in C", "it starts the services in parallel, each one waits only for what it needs", "it starts fewer services", "it skips the kernel"], 1,
          "SysV init ran one script after another; systemd knows the dependencies and starts everything else at the same time."),
+))
+page("practice", "Try it: a web server", "Services", J(
+    p("Install `httpd`, start it, ask it for a page, and see that it is a child of PID 1, without a terminal."),
+    cheat([("`ps -e -o pid,ppid,tty,comm`", "every process: its parent and its terminal"), ("`sudo dnf install httpd`", "the package: the program, its unit file, its settings"),
+           ("`sudo systemctl enable --now httpd`", "start it now and at every boot"), ("`curl localhost`", "ask it for a page")]),
+    term("sd-svc", "The lab VM: a web server", "The Fedora lab VM, simulated: `dnf install httpd`, `curl`, `systemctl`, `ps` work; `reset` starts again.", cmds=("ps -e -o pid,ppid,tty,comm",)),
 ))
 
 
@@ -636,6 +646,11 @@ page("sd", "The system bus and systemd", "D-Bus and systemd", J(
     quiz("`hostnamectl` asks `systemd-hostnamed` for the name of the computer, but `systemd-hostnamed` does not run. What happens?", ["`hostnamectl` fails", "the bus asks systemd to start it, then the call goes through", "`hostnamectl` starts it with `fork`", "the kernel starts it"], 1,
          "`systemd-hostnamed` is started by a message: the bus sees the call for a name that nobody has, and asks systemd to start the service that owns it."),
 ))
+page("practice", "Try it: the system bus", "D-Bus", J(
+    cheat([("`busctl list`", "the names on the system bus; `(activatable)`: the first message starts its service"), ("`hostnamectl`", "the CLI of `systemd-hostnamed`"),
+           ("`systemctl cat NetworkManager | grep Bus`", "`Type=dbus`, `BusName=`: systemd waits for the name"), ("`ls -l /run/dbus`", "the socket of the system bus")]),
+    term("sd-dbus", "The lab VM: the system bus", "The Fedora lab VM, simulated: `busctl list`, `hostnamectl`, `systemctl` work; `reset` starts again.", cmds=("busctl list",)),
+))
 
 
 # ================================================================ 05 units
@@ -804,6 +819,11 @@ page("activate", "Activating units", "Who starts what", J(
         ("💾 a device", "`dev-sdb1.device`", "`run-media-student-STICK.mount` (the desktop)")]),
     quiz("`fstrim.timer` is `active (waiting)` and `fstrim.service` is `inactive (dead)`. Is something broken?", ["yes, the service should run all the time", "no: the timer waits, it starts the service once a week, and the service stops when its job is done", "yes, the timer is stuck", "no, but the service is masked"], 1,
          "A timer waits for its time; its service is a job that runs and ends. `systemctl list-timers` says when it runs next."),
+))
+page("practice", "Try it: the units of the VM", "Units", J(
+    cheat([("`systemctl list-units --type=target | socket | mount | service`", "the active units of one type"), ("`systemctl list-timers`", "the timers, and when they run next"),
+           ("`systemctl cat fstrim.timer`", "a timer's unit file"), ("`systemctl status UNIT`", "the state: `active (waiting)`, `active (mounted)`, `active (listening)`…")]),
+    term("sd-units", "The lab VM: units", cmds=("systemctl list-units --type=target",)),
 ))
 
 
@@ -1174,6 +1194,12 @@ page("glance", "At a glance", "A has the key for B", J(
     quiz("`web.service` has `Requires=db.service` but no `After=`. You start web. What happens?", ["web waits for db, then starts", "both start at the same time: web may try db before it is ready", "only web starts", "systemd refuses the unit"], 1,
          "`Requires=` says what, not when: without `After=`, systemd starts both in parallel."),
 ))
+page("practice", "Try it: dependencies at work", "Dependencies", J(
+    p("The real units of the VM: NetworkManager is bound to `dbus` (`BindsTo=`), `firewalld` conflicts with `nftables` (`Conflicts=`)."),
+    cheat([("`systemctl cat UNIT | grep -E 'Wants|Requires|BindsTo|After'`", "the dependency lines of a unit"), ("`systemctl list-dependencies UNIT`", "what it wants, as a tree"),
+           ("`systemctl is-active UNIT...`", "check the other units after a start or a stop")]),
+    term("sd-deps", "The lab VM: dependencies", cmds=("systemctl list-dependencies NetworkManager",)),
+))
 
 
 # ================================================================ 10 starting at boot
@@ -1269,6 +1295,11 @@ page("enable", "What `enable` does", "Links, not starts", J(
 ))
 page("also", "`Also=`: enable a helper too", "One enable, two units", J(
     scene("NetworkManager and its helper", "Two units of the NetworkManager package.", [("Also=", ALSO_STEPS)]),
+))
+page("practice", "Try it: the links of enable", "Starting at boot", J(
+    cheat([("`ls -l /etc/systemd/system/*.wants/`", "your links: what you enabled"), ("`ls -l /usr/lib/systemd/system/*.wants/`", "the links of the packages"),
+           ("`sudo systemctl enable | disable UNIT`", "make or remove the links of `[Install]`"), ("`systemctl is-enabled UNIT`", "`enabled`, `disabled`, `static`, `masked`")]),
+    term("sd-install", "The lab VM: starting at boot", cmds=("ls /etc/systemd/system",)),
 ))
 
 
@@ -1448,11 +1479,10 @@ page("who", "Who waits for whom", "`After=` and `Before=`", J(
 page("start", "Start!", "The boot, row by row", J(
     scene("The boot", "Every unit starts as soon as the units it waits for are started.", [("boot", START_STEPS2)]),
 ))
-page("practice", "Cheat sheet and practice", "Starting at boot and the start order", J(
+page("practice", "Cheat sheet and practice", "The start order", J(
     cheat([("`systemctl get-default`, `sudo systemctl set-default TARGET`", "the target of the boot (a link)"), ("`systemctl list-dependencies [UNIT]`", "what a unit starts, as a tree"),
-           ("`ls -l /etc/systemd/system/*.wants/`", "the links of `enable`"), ("`sudo systemctl enable | disable UNIT`", "make or remove the links of `[Install]`"),
-           ("`systemctl is-enabled UNIT`", "`enabled`, `disabled`, `static`, `masked`")]),
-    term("sd-boot", "The lab VM: starting at boot", cmds=("ls /etc/systemd/system",)),
+           ("`systemctl cat UNIT | grep -E 'After|Before'`", "who waits for whom")]),
+    term("sd-order", "The lab VM: the start order", cmds=("systemctl get-default",)),
 ))
 
 
@@ -1673,6 +1703,12 @@ page("dhcp", "Temporary, dynamic: a DHCP client", "`dhclient`", J(
                               ("`dynamic`, `valid_lft`", "the address came from DHCP, and how long it is still valid; the client renews it at about half of the time"),
                               ("`dhclient -r`", "give the address back. ⏳ Nothing is saved: the next boot does not ask again")], "k"),
 ))
+page("practice", "Try it: the temporary way", "The network", J(
+    p("The lab VM has one Ethernet card, `enp0s31f6`; NetworkManager gave it an address with DHCP. Change it by hand with `ip`, then restart the service."),
+    cheat([("`ip -br address`, `ip route`", "the address and the mask, the gateway"), ("`sudo ip -4 address flush dev enp0s31f6`", "delete the IPv4 addresses"),
+           ("`sudo ip address add 192.168.1.50/24 dev enp0s31f6`", "a static address, in the kernel only"), ("`sudo ip route add default via 192.168.1.1`", "the gateway")]),
+    term("sd-net", "The lab VM: the network, by hand", "The Fedora lab VM, simulated: `ip`, `systemctl` and the files work; the panel under the terminal shows the card. `reset` starts again.", cmds=("ip -br address",)),
+))
 
 
 # ================================================================ 14 permanent network configuration
@@ -1740,6 +1776,12 @@ page("way", "The service way", "What really happens", J(
     p("Network down? `systemctl status NetworkManager` and `journalctl -u NetworkManager`: the same edit cycle as every service."),
     quiz("You set a static address with `sudo ip address add 192.168.1.50/24 dev enp0s31f6`. After a reboot it is gone. Why?", ["`ip` needs `--save`", "`ip` changed only the kernel; no service remembers it: use `nmcli connection modify` (or netplan)", "NetworkManager is broken", "the mask is wrong"], 1,
          "`ip` talks directly to the kernel; the permanent configuration is kept by a service, NetworkManager or systemd-networkd, which applies it at every boot."),
+))
+page("practice", "Try it: the permanent way", "Permanent network configuration", J(
+    p("The same card, now through the service: NetworkManager saves the connection, and applies it again after a restart or a reboot."),
+    cheat([("`nmcli connection show [NAME]`", "the connections, or the settings of one"), ("`sudo nmcli connection modify NAME ipv4.method manual ipv4.addresses A/P ipv4.gateway G`", "save a static configuration"),
+           ("`sudo nmcli connection up NAME`", "apply it now"), ("`sudo nmcli connection reload`", "read the `.nmconnection` files again (they must be `chmod 600`)")]),
+    term("sd-netperm", "The lab VM: the network, permanent", "The Fedora lab VM, simulated: `nmcli`, `ip`, `systemctl` and the files work; `~/lab.nmconnection` is a connection file ready to install.", cmds=("nmcli connection show",)),
 ))
 
 

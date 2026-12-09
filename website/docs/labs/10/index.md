@@ -5,7 +5,7 @@ DHCP server, NetworkManager. In this lab you will see who starts these programs 
 **`init`**, the first process, and the **services** that it starts; **systemd**, the `init` of Fedora and Ubuntu, with
 its **units** and **unit files**; `systemctl`, which starts, stops and **enables** a service; and **D-Bus**, the bus on
 which programs talk to services. You will read the logs of the services in the **journal**, with `journalctl`, write
-**your own service**, and change a service with a **drop-in**, without touching its file. At the end, you will configure
+**your own service**. At the end, you will configure
 the network: **temporarily**, with `ip`, and **permanently**, through the service NetworkManager, with `nmcli`.
 
 The most important idea of this lab is that a **service** is a program that **systemd** (PID 1) starts, watches and
@@ -21,12 +21,10 @@ card, is the configuration of a service: a file that the service reads at every 
 - Read the state of a service with `systemctl status`, `is-active` and `is-enabled`, and its unit file with
   `systemctl cat`
 - List the services that run and the ones that start at boot with `systemctl list-units` and `list-unit-files`
-- Find the services on the system bus with `busctl`, and watch the messages that a tool sends to its service
+- Find the name of a service on the system bus with `busctl list`, and the tool that talks to it
 - Start, stop and restart a service, and make it start at every boot with `systemctl enable` and `disable`
 - Read the logs of a service and of the whole system with `journalctl`, filtered by unit, boot, priority and time
 - Write a unit file for your own service, start it, and find out why it crashed or failed
-- Change a service without editing its unit file, with a **drop-in** (`systemctl edit`), and undo the change with
-  `systemctl revert`
 - Configure a network card temporarily with `ip address`, `ip route` and `/etc/resolv.conf`
 - Configure a network card permanently with NetworkManager: `nmcli connection add`, `modify` and `up`
 
@@ -58,7 +56,7 @@ The examples come from the Fedora computers of the lab. On Ubuntu, the commands 
 | a new unit file, in `systemctl status`                                 | `disabled; preset: disabled`                                            | `disabled; preset: enabled`                               |
 | a drop-in of every service (see [Drop-ins](#changing-a-unit-drop-ins)) | `/usr/lib/systemd/system/service.d/10-timeout-abort.conf`               | none                                                      |
 | who can read the whole journal without `sudo`                          | the groups `wheel`, `adm` and `systemd-journal`                         | the groups `adm` and `systemd-journal`                    |
-| logs as text files                                                     | none: only the journal                                                  | also `/var/log/syslog`                                    |
+| logs as text files                                                     | only a few (`/var/log/audit/`): the system log is the journal           | also `/var/log/syslog`                                    |
 | the service of the network                                             | NetworkManager                                                          | NetworkManager (Desktop); `systemd-networkd` (Server)     |
 | where `nmcli` saves a connection                                       | `/etc/NetworkManager/system-connections/<NAME>.nmconnection`            | `/etc/netplan/90-NM-<UUID>.yaml` (Ubuntu 23.10 and later) |
 | a script copied into `/usr/local/bin`                                  | with `cp`, not `mv` (see [The Program](#the-program-and-the-unit-file)) | `cp` or `mv`                                              |
@@ -149,7 +147,7 @@ systemd takes care of **units**: anything that it can start and stop. The name o
 | `.timer`   | starts a service at given times, like an alarm clock     | `fstrim.timer`                          |
 | `.target`  | a group of units, and a step of the boot                 | `multi-user.target`, `graphical.target` |
 | `.mount`   | a mounted file system                                    | `tmp.mount`                             |
-| `.device`  | a device that the kernel found                           | `dev-sda1.device`                       |
+| `.device`  | a device that the kernel found                           | `dev-nvme0n1.device`, `dev-sda.device`  |
 
 A unit is **active** (it runs, or it is in effect), **inactive**, or **failed** (it stopped because of an error).
 Something **activates** it: the boot, you (`systemctl start`), or another unit (a socket, a timer). In the commands,
@@ -191,7 +189,7 @@ WantedBy=multi-user.target
 
 `Wants=` and `After=` are the **dependencies** of the unit: NetworkManager wants `network.target`, and starts after
 `dbus.service`. The First Steps do not need them; the exercises at home and the challenges do, and they are explained in
-[Dependencies and the Boot](#dependencies-and-the-boot).
+[D-Bus, Drop-ins and Dependencies](#d-bus-drop-ins-and-dependencies).
 
 The unit files are in three folders. When the same name is in two of them, the file of the higher folder wins:
 
@@ -204,8 +202,9 @@ The unit files are in three folders. When the same name is in two of them, the f
 ## Managing Services: `systemctl`
 
 `systemctl` does not start a program itself: it sends a **message** to PID 1 ("please start `hello.service`", see
-[Talking to Services](#talking-to-services-d-bus)), and systemd starts the program, as it does at boot. So the program
-is a child of PID 1, not of your shell, and it has no terminal. The commands that change something need `sudo`; the ones
+[Talking to Services](#talking-to-services-d-bus)), and systemd starts the program with `fork` and `exec` (see
+[Logging In](/docs/labs/05#logging-in) in lab 05), as it does at boot. So the program is a child of PID 1, not of your
+shell, and it has no terminal. The commands that change something need `sudo`; the ones
 that only look do not.
 
 ![What happens when you start a service](./images/service-start.svg)
@@ -315,19 +314,12 @@ systemd-journald.service                     static          -
 
 A service has no terminal and no window, so the other programs talk to it with **messages**, on a **bus**: every
 program connects to the bus once, and the bus carries each message to the right program. **D-Bus** is the set of rules
-of these messages. Think of the switchboard of a company: you ask for a department by its name, and the switchboard
-connects you.
-
-| Bus            | Who talks on it                                            | The program that carries the messages            |
-| -------------- | ---------------------------------------------------------- | ------------------------------------------------ |
-| the system bus | the services of the system, and the programs that ask them | `dbus-broker` on Fedora, `dbus-daemon` on Ubuntu |
-| a session bus  | the programs of one logged-in user (`busctl --user`)       | the same program, one more copy for each user    |
+of these messages, and the **system bus** is the bus of the services (on Fedora, the service `dbus-broker`). Think of
+the switchboard of a company: you ask for a department by its name, and the switchboard connects you.
 
 Each service takes a **name** on the bus: `org.freedesktop.NetworkManager`, or `org.freedesktop.systemd1` for systemd
-itself. A message is a **call**, which asks one service to do something and waits for its reply, or a **signal**, which
-announces news to every program that listens. This is how the tools of a service work: `nmcli` and the _Settings_
-window send the same calls to NetworkManager, and `systemctl` sends calls to systemd. Many services of systemd come with
-a tool named `...ctl`:
+itself. This is how the tools of a service work: `nmcli` and the _Settings_ window send messages to NetworkManager, and
+`systemctl` sends messages to systemd. Many services of systemd come with a tool named `...ctl`:
 
 | Service             | Its tool      |
 | ------------------- | ------------- |
@@ -338,28 +330,20 @@ a tool named `...ctl`:
 | `systemd-resolved`  | `resolvectl`  |
 | `NetworkManager`    | `nmcli`       |
 
+`busctl list` prints the names on the system bus, with the process that has each one:
+
 ```shell-session
-[student@fedora ~]$ busctl list | grep -E '^NAME|^org\.freedesktop\.(NetworkManager|hostname1|systemd1) '
+[student@fedora ~]$ busctl list | grep -E '^NAME|^org\.freedesktop\.(NetworkManager|systemd1) '
 NAME                             PID PROCESS         USER CONNECTION    UNIT                   SESSION DESCRIPTION
 org.freedesktop.NetworkManager  1032 NetworkManager  root :1.9          NetworkManager.service -       -
-org.freedesktop.hostname1          - -               -    (activatable) -                      -       -
 org.freedesktop.systemd1           1 systemd         root :1.2          init.scope             -       -
 ```
 
-- `org.freedesktop.NetworkManager` is the name of NetworkManager on the bus, and `:1.9` the address of its connection;
-  `systemctl` sends its calls to `org.freedesktop.systemd1`, PID 1.
-- `org.freedesktop.hostname1` has no process: it is `(activatable)`. The first call for it, from `hostnamectl`, makes
-  systemd start `systemd-hostnamed`, which stops again when nobody needs it.
+- The name `org.freedesktop.NetworkManager` belongs to the process `NetworkManager`, PID `1032`, of the unit
+  `NetworkManager.service`; `systemctl` sends its messages to `org.freedesktop.systemd1`, PID 1.
 
-This is why the unit file of NetworkManager has `Type=dbus` and `BusName=org.freedesktop.NetworkManager`: systemd
-considers it started when its name appears on the bus. `Type=` tells systemd when a service is ready: the default,
-`simple`, is ready as soon as its program started; `oneshot`, when its program ended.
-
-| Command                      | What it shows                                                                      |
-| ---------------------------- | ---------------------------------------------------------------------------------- |
-| `busctl list`                | the names on the system bus, with their process and their unit                     |
-| `busctl --user list`         | the names on your session bus                                                      |
-| `sudo busctl monitor <NAME>` | every message to and from a name, as it passes, until <kbd>Ctrl</kbd>+<kbd>C</kbd> |
+The messages themselves, the services that start at the first message, and how to watch the bus are for the exercises
+at home and the challenges: they are in [The Bus in Depth](#the-bus-in-depth).
 
 ## Logs: `journalctl`
 
@@ -553,104 +537,6 @@ Dec 08 10:18:40 fedora systemd[1]: Failed to start hello.service - Say hello eve
 | `217/USER`  | the user of `User=` does not exist                                    |
 | `1/FAILURE` | the program ran, and exited with the code `1`: read its own messages  |
 | `9/KILL`    | it was killed by a signal, here `SIGKILL` (`code=killed`)             |
-
-## Configuring a Service
-
-A service has two kinds of settings:
-
-| What                                                     | Where                                                                           | After a change                                     |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------- |
-| **how** systemd runs it: the command, the user, restarts | its unit file, changed with a drop-in                                           | `sudo systemctl daemon-reload`, then `restart`     |
-| **what** the program does: ports, folders, connections   | the files of the program, in `/etc`: `/etc/ssh/sshd_config`, `/etc/chrony.conf` | `sudo systemctl reload`, or `restart` if it cannot |
-
-The settings of each program are different: its manual describes them (`man sshd_config`, `man chrony.conf`).
-
-### Changing a Unit: Drop-ins
-
-Never edit a unit file of `/usr/lib/systemd/system/`: the next update of the package replaces it. Write only your
-changes, in a **drop-in**: a `.conf` file in a folder named after the unit, with `.d` at the end, in
-`/etc/systemd/system/`. systemd reads the unit file, then its drop-ins. Think of a sticky note on a page of a printed
-book: the page stays as it was, and the note says what changed.
-
-![A unit file and its drop-ins](./images/drop-in.svg)
-
-`sudo systemctl edit <UNIT>` makes the folder and the file `override.conf`, opens an editor (`nano`), and runs
-`daemon-reload` when you save. Write your lines between the two comments at the top of the file:
-
-```ini title="/etc/systemd/system/hello.service.d/override.conf"
-[Service]
-Environment=GREETING=salut
-```
-
-```shell-session
-[student@fedora lab10]$ sudo systemctl edit hello
-Successfully installed edited file '/etc/systemd/system/hello.service.d/override.conf'.
-[student@fedora lab10]$ sudo systemctl restart hello
-[student@fedora lab10]$ systemctl status hello
-● hello.service - Say hello every 5 seconds
-     Loaded: loaded (/etc/systemd/system/hello.service; enabled; preset: disabled)
-    Drop-In: /usr/lib/systemd/system/service.d
-             └─10-timeout-abort.conf
-             /etc/systemd/system/hello.service.d
-             └─override.conf
-     Active: active (running) since Tue 2026-12-08 10:25:31 EET; 4s ago
-...
-Dec 08 10:25:31 fedora hello.sh[3210]: salut from fedora
-[student@fedora lab10]$ systemctl cat hello
-# /etc/systemd/system/hello.service
-[Unit]
-Description=Say hello every 5 seconds
-...
-
-# /usr/lib/systemd/system/service.d/10-timeout-abort.conf
-...
-
-# /etc/systemd/system/hello.service.d/override.conf
-[Service]
-Environment=GREETING=salut
-```
-
-- `Environment=` set the variable `GREETING` for the program, so the script said `salut`.
-- `systemctl cat` printed every file of the unit, in the order in which systemd reads them. The drop-in
-  `10-timeout-abort.conf` comes from Fedora, for every service: ignore it.
-- `sudo systemctl revert hello` deletes your drop-ins: the unit is again as its file says.
-
-:::tip
-
-`systemctl edit` uses the editor of the variable `SYSTEMD_EDITOR`: `sudo SYSTEMD_EDITOR=nvim systemctl edit hello`
-(see [The Default Editor](/docs/labs/06#the-default-editor-editor) in lab 06).
-
-:::
-
-### Replace or Add
-
-Some keys hold **one** value, others a **list**. A drop-in replaces the first ones, and adds to the second ones:
-
-| Kind of key | Examples                                         | A line in a drop-in                                                          |
-| ----------- | ------------------------------------------------ | ---------------------------------------------------------------------------- |
-| one value   | `User=`, `Restart=`, `Type=`                     | **replaces** the old value                                                   |
-| a list      | `ExecStart=`, `Environment=`, `Wants=`, `After=` | is **added** to the list; an empty line, such as `ExecStart=`, **clears** it |
-
-A service has only one command, so a drop-in that changes it first clears the list, then writes the new command:
-
-```ini title="/etc/systemd/system/NetworkManager.service.d/override.conf"
-[Service]
-ExecStart=
-ExecStart=/usr/sbin/NetworkManager --no-daemon --log-level=DEBUG
-```
-
-Without the empty line, the unit has two commands, and systemd refuses it: `systemctl restart` prints
-`Unit NetworkManager.service has a bad unit file setting`, and the journal explains:
-`Service has more than one ExecStart= setting`. The old process keeps running.
-
-### The Edit Cycle
-
-Every change to a service goes the same way:
-
-1. **edit**: a drop-in with `sudo systemctl edit <UNIT>`, or the file of the program in `/etc`;
-2. **reload**: `systemctl edit` already ran `daemon-reload`; for a file of the program, `sudo systemctl reload <UNIT>`;
-3. **restart**: `sudo systemctl restart <UNIT>`, if the change is about how the service runs, or it cannot `reload`;
-4. **check**: `systemctl status <UNIT>` for the state, `journalctl -u <UNIT> -e` for the reason. Not right? Edit again.
 
 ## The Network Is a Service
 
@@ -856,7 +742,7 @@ network:
 - For DHCP, the card needs only `dhcp4: true`. `sudo netplan try` applies the file, and goes back to the old settings
   after 120 seconds unless you confirm: useful when you configure a computer from far away.
 
-## Dependencies and the Boot
+## D-Bus, Drop-ins and Dependencies
 
 :::note
 
@@ -866,6 +752,164 @@ You do not need this section for the exercises of the lab, the 🧪 First Steps.
 exercises and the 📝 Challenges use it.
 
 :::
+
+### The Bus in Depth
+
+A message on the bus is a **call** or a **signal**:
+
+| Message  | What it does                                                                         | Example                                           |
+| -------- | ------------------------------------------------------------------------------------ | ------------------------------------------------- |
+| a call   | asks **one** service to do something, and always gets an answer: a reply or an error | `nmcli` asks NetworkManager for its devices       |
+| a signal | announces news to **every** program that listens; nobody answers                     | NetworkManager announces that a card is connected |
+
+A call names the service (`org.freedesktop.NetworkManager`), an **object** of it (the service itself, a card, a
+connection: `/org/freedesktop/NetworkManager`), an **interface** (a group of methods) and a **method** (the action, like
+a function of another program), with its values. Every value has a type: `u` a number, `s` a text, `b` true or false.
+`ExecReload=` of NetworkManager is such a call, sent with `busctl`; `systemctl reload NetworkManager` runs it:
+
+```ini
+ExecReload=/usr/bin/busctl call org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager Reload u 0
+```
+
+There are two kinds of buses: the **system bus**, of the services, and a **session bus** for each logged-in user, for
+the programs of the session (`busctl --user`). A name may be `(activatable)`: it has no process yet, and the first call
+for it makes systemd start its service, which stops again when nobody needs it:
+
+```shell-session
+[student@fedora ~]$ busctl list | grep -E '^org\.freedesktop\.hostname1 '
+org.freedesktop.hostname1          - -               -    (activatable) -                      -       -
+[student@fedora ~]$ hostnamectl > /dev/null
+[student@fedora ~]$ busctl list | grep -E '^org\.freedesktop\.hostname1 '
+org.freedesktop.hostname1       4517 systemd-hostnam root :1.412        systemd-hostnamed.service -       -
+```
+
+This is also why the unit file of NetworkManager has `Type=dbus` and `BusName=org.freedesktop.NetworkManager`: systemd
+considers it started when its name appears on the bus. `Type=` tells systemd when a service is ready: the default,
+`simple`, as soon as its program started; `oneshot`, when its program ended; `dbus`, when its name appears; `notify`,
+when the program says so.
+
+`sudo busctl monitor <NAME>` prints every message to and from a name, as it passes, until <kbd>Ctrl</kbd>+<kbd>C</kbd>.
+Here, `nmcli device status` runs in another terminal:
+
+```shell-session
+[student@fedora ~]$ sudo busctl monitor org.freedesktop.NetworkManager
+Monitoring bus message stream.
+‣ Type=method_call  Endian=l  Flags=2  Version=1 Cookie=10  Timestamp="Wed 2026-12-09 10:31:07.551663 EET"
+  Sender=:1.415  Destination=:1.9  Path=/org/freedesktop  Interface=org.freedesktop.DBus.ObjectManager  Member=GetManagedObjects
+  ...
+‣ Type=method_return  Endian=l  Flags=1  Version=1 Cookie=114  ReplyCookie=10  Timestamp="Wed 2026-12-09 10:31:07.552351 EET"
+  Sender=:1.9  Destination=:1.415
+  ...
+```
+
+- `nmcli` (`:1.415`) called the method `GetManagedObjects` of NetworkManager (`:1.9`, the connection of
+  `busctl list`); the `method_return` with `ReplyCookie=10` is the reply to the call with `Cookie=10`. A signal shows
+  as `Type=signal`.
+
+| Command                                                             | What it does                                                         |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `busctl list`, `busctl --user list`                                 | the names on the system bus, on your session bus                     |
+| `sudo busctl monitor <NAME>`                                        | every message to and from a name, until <kbd>Ctrl</kbd>+<kbd>C</kbd> |
+| `busctl tree <NAME>`                                                | the objects of a service                                             |
+| `busctl call <NAME> <OBJECT> <INTERFACE> <METHOD> <TYPES> <VALUES>` | sends a call, and prints the reply                                   |
+
+### Configuring a Service
+
+A service has two kinds of settings:
+
+| What                                                     | Where                                                                           | After a change                                     |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------- |
+| **how** systemd runs it: the command, the user, restarts | its unit file, changed with a drop-in                                           | `sudo systemctl daemon-reload`, then `restart`     |
+| **what** the program does: ports, folders, connections   | the files of the program, in `/etc`: `/etc/ssh/sshd_config`, `/etc/chrony.conf` | `sudo systemctl reload`, or `restart` if it cannot |
+
+The settings of each program are different: its manual describes them (`man sshd_config`, `man chrony.conf`).
+
+### Changing a Unit: Drop-ins
+
+Never edit a unit file of `/usr/lib/systemd/system/`: the next update of the package replaces it. Write only your
+changes, in a **drop-in**: a `.conf` file in a folder named after the unit, with `.d` at the end, in
+`/etc/systemd/system/`. systemd reads the unit file, then its drop-ins. Think of a sticky note on a page of a printed
+book: the page stays as it was, and the note says what changed.
+
+![A unit file and its drop-ins](./images/drop-in.svg)
+
+`sudo systemctl edit <UNIT>` makes the folder and the file `override.conf`, opens an editor (`nano`), and runs
+`daemon-reload` when you save. Write your lines between the two comments at the top of the file:
+
+```ini title="/etc/systemd/system/hello.service.d/override.conf"
+[Service]
+Environment=GREETING=salut
+```
+
+```shell-session
+[student@fedora lab10]$ sudo systemctl edit hello
+Successfully installed edited file '/etc/systemd/system/hello.service.d/override.conf'.
+[student@fedora lab10]$ sudo systemctl restart hello
+[student@fedora lab10]$ systemctl status hello
+● hello.service - Say hello every 5 seconds
+     Loaded: loaded (/etc/systemd/system/hello.service; enabled; preset: disabled)
+    Drop-In: /usr/lib/systemd/system/service.d
+             └─10-timeout-abort.conf
+             /etc/systemd/system/hello.service.d
+             └─override.conf
+     Active: active (running) since Tue 2026-12-08 10:25:31 EET; 4s ago
+...
+Dec 08 10:25:31 fedora hello.sh[3210]: salut from fedora
+[student@fedora lab10]$ systemctl cat hello
+# /etc/systemd/system/hello.service
+[Unit]
+Description=Say hello every 5 seconds
+...
+
+# /usr/lib/systemd/system/service.d/10-timeout-abort.conf
+...
+
+# /etc/systemd/system/hello.service.d/override.conf
+[Service]
+Environment=GREETING=salut
+```
+
+- `Environment=` set the variable `GREETING` for the program, so the script said `salut`.
+- `systemctl cat` printed every file of the unit, in the order in which systemd reads them. The drop-in
+  `10-timeout-abort.conf` comes from Fedora, for every service: ignore it.
+- `sudo systemctl revert hello` deletes your drop-ins: the unit is again as its file says.
+
+:::tip
+
+`systemctl edit` uses the editor of the variable `SYSTEMD_EDITOR`: `sudo SYSTEMD_EDITOR=nvim systemctl edit hello`
+(see [The Default Editor](/docs/labs/06#the-default-editor-editor) in lab 06).
+
+:::
+
+### Replace or Add
+
+Some keys hold **one** value, others a **list**. A drop-in replaces the first ones, and adds to the second ones:
+
+| Kind of key | Examples                                         | A line in a drop-in                                                          |
+| ----------- | ------------------------------------------------ | ---------------------------------------------------------------------------- |
+| one value   | `User=`, `Restart=`, `Type=`                     | **replaces** the old value                                                   |
+| a list      | `ExecStart=`, `Environment=`, `Wants=`, `After=` | is **added** to the list; an empty line, such as `ExecStart=`, **clears** it |
+
+A service has only one command, so a drop-in that changes it first clears the list, then writes the new command:
+
+```ini title="/etc/systemd/system/NetworkManager.service.d/override.conf"
+[Service]
+ExecStart=
+ExecStart=/usr/sbin/NetworkManager --no-daemon --log-level=DEBUG
+```
+
+Without the empty line, the unit has two commands, and systemd refuses it: `systemctl restart` prints
+`Unit NetworkManager.service has a bad unit file setting`, and the journal explains:
+`Service has more than one ExecStart= setting`. The old process keeps running.
+
+### The Edit Cycle
+
+Every change to a service goes the same way:
+
+1. **edit**: a drop-in with `sudo systemctl edit <UNIT>`, or the file of the program in `/etc`;
+2. **reload**: `systemctl edit` already ran `daemon-reload`; for a file of the program, `sudo systemctl reload <UNIT>`;
+3. **restart**: `sudo systemctl restart <UNIT>`, if the change is about how the service runs, or it cannot `reload`;
+4. **check**: `systemctl status <UNIT>` for the state, `journalctl -u <UNIT> -e` for the reason. Not right? Edit again.
 
 ### Targets
 
@@ -982,16 +1026,17 @@ graphical.target @6.084s
 
 ## Exercises
 
-- 🧪 [First Steps](#first-steps) (exercises 1 - 13): one idea at a time, in the order of the lab, to do in the lab;
-- 🏠 [Going Further](#going-further) (exercises 14 - 30): longer exercises, to do at home; many of them use the
-  **dependencies** of the units, explained in [Dependencies and the Boot](#dependencies-and-the-boot);
-- 📝 [Challenges](#challenges) (exercises 31 - 38): the hardest ones, like the ones at the exam.
+- 🧪 [First Steps](#first-steps) (exercises 1 - 12): one idea at a time, in the order of the lab, to do in the lab;
+- 🏠 [Going Further](#going-further) (exercises 13 - 35): longer exercises, to do at home; many of them use the **bus**,
+  the **drop-ins** and the **dependencies** of the units, explained in
+  [D-Bus, Drop-ins and Dependencies](#d-bus-drop-ins-and-dependencies);
+- 📝 [Challenges](#challenges) (exercises 36 - 44): the hardest ones, like the ones at the exam.
 
 :::danger
 
 Use `sudo systemctl` only on the services that you create: never stop, disable or mask the services of the system (the
-only exception is `sudo systemctl restart NetworkManager`, in exercise 13). Change the network only inside the
-containers and in the connections `lab10` and `lab10b`, never on the card of your computer.
+only exceptions are `restart NetworkManager`, in exercise 12, and `reload NetworkManager`, in exercise 15). Change the
+network only inside the containers and in the connections `lab10` and `lab10b`, never on the card of your computer.
 
 :::
 
@@ -1071,7 +1116,8 @@ exercise says otherwise.
     <summary>Check</summary>
 
     1. `ps -p 1 -o comm=`: `systemd`; `readlink -f /sbin/init`: `/usr/lib/systemd/systemd`.
-    2. `ps --ppid 1 -o pid,tty,comm`: a few dozen processes, all with `?` in the column `TT`.
+    2. `ps --ppid 1 -o pid,tty,comm`: a few dozen processes, almost all with `?` in the column `TT`; `login` or
+       `agetty` show a console (`tty2`), because they wait there for a user to log in.
     3. `ps -C NetworkManager -o ppid,tty`: `1 ?`; `ps -p $$ -o ppid,tty`: the PID of your terminal emulator, and
        `pts/0` (or another number).
 
@@ -1129,32 +1175,27 @@ exercise says otherwise.
 
     </details>
 
-5. **Messages on the bus**: Find the services on the system bus, and watch the messages that a tool sends to its
-    service. <small>→ [Talking to Services](#talking-to-services-d-bus)</small>
+5. **Who is on the bus**: Find the names of NetworkManager and of systemd on the system bus, and the processes that
+    have them. <small>→ [Talking to Services](#talking-to-services-d-bus)</small>
 
-    1. list the names on the system bus; find the PID of `org.freedesktop.NetworkManager`, and a name with no process;
-    2. run `hostnamectl`, then look for `org.freedesktop.hostname1` in the list again;
-    3. in a second terminal, watch the messages to and from NetworkManager; in the first one, run
-       `nmcli device status`; then stop watching.
+    1. list the names on the system bus, and keep only the lines of `org.freedesktop.NetworkManager` and of
+       `org.freedesktop.systemd1`;
+    2. which process has each name? Compare the PID of NetworkManager with its `Main PID` from exercise 3.
 
     <details className="reveal">
     <summary>Hint</summary>
 
-    `man busctl`: search for `list` and `monitor`.
+    `man busctl`: search for `list`; `grep` keeps the lines (lab 03).
 
     </details>
 
     <details className="reveal">
     <summary>Check</summary>
 
-    1. `busctl list`: the `Main PID` of NetworkManager from exercise 3; several names are `(activatable)`, such as
-       `org.freedesktop.hostname1`.
-    2. `org.freedesktop.hostname1` now has a process, `systemd-hostnamed`; about 30 seconds later, it is
-       `(activatable)` again.
-    3. `sudo busctl monitor org.freedesktop.NetworkManager`: a block `‣ Type=method_call` from `nmcli` to
-       NetworkManager (`Member=GetManagedObjects`), and a block `‣ Type=method_return` with the reply.
+    1. `busctl list | grep -E '^org\.freedesktop\.(NetworkManager|systemd1) '`: two lines.
+    2. `NetworkManager`, with the same PID as its `Main PID`, and `systemd`, PID `1`.
 
-    **Why:** `nmcli` does no work itself: it calls NetworkManager, and prints the reply.
+    **Why:** `nmcli` and `systemctl` send their messages to these names, and the bus finds the process.
 
     </details>
 
@@ -1296,39 +1337,9 @@ exercise says otherwise.
 
     </details>
 
-**Configuring a service**
-
-10. **A drop-in**: Make `hello` say `salut` instead of `hello`, without changing `hello.service`, then undo the change.
-    <small>→ [Changing a Unit](#changing-a-unit-drop-ins)</small>
-
-    1. set the variable `GREETING` to `salut` for `hello`, with a drop-in, and restart it;
-    2. check the change in `systemctl status` and in the journal;
-    3. print every file that systemd reads for `hello`, in order;
-    4. delete your drop-in, restart `hello`, and check that it says `hello` again.
-
-    <details className="reveal">
-    <summary>Hint</summary>
-
-    `man systemd.exec`: search for `Environment=`; `man systemctl`: search for `edit` and `revert`.
-
-    </details>
-
-    <details className="reveal">
-    <summary>Check</summary>
-
-    1. `sudo systemctl edit hello`, with `[Service]` and `Environment=GREETING=salut`; `sudo systemctl restart hello`.
-    2. `Drop-In: ... /etc/systemd/system/hello.service.d └─override.conf`; `salut from fedora`.
-    3. `systemctl cat hello`: `/etc/systemd/system/hello.service`,
-       `/usr/lib/systemd/system/service.d/10-timeout-abort.conf` (only on Fedora) and
-       `/etc/systemd/system/hello.service.d/override.conf`.
-    4. `sudo systemctl revert hello`: `Removed '/etc/systemd/system/hello.service.d/override.conf'.` and the folder;
-       after `sudo systemctl restart hello`: `hello from fedora`.
-
-    </details>
-
 **The network**
 
-11. **The network is a service**: Find the service that configures your card, its connections and their files, and
+10. **The network is a service**: Find the service that configures your card, its connections and their files, and
     what it did at boot. <small>→ [The Network Is a Service](#the-network-is-a-service)</small>
 
     1. list the connections of NetworkManager, with their card and their file;
@@ -1353,7 +1364,7 @@ exercise says otherwise.
 
     </details>
 
-12. **By hand, for now**: In the container `pc1`, delete the configuration of the network, and set it again by hand:
+11. **By hand, for now**: In the container `pc1`, delete the configuration of the network, and set it again by hand:
     the address `10.88.0.50/16`, the gateway and a DNS server that works. <small>→
     [Temporary Configuration](#temporary-configuration-ip) ·
     [Working in a Container](/docs/labs/09#working-in-a-container)</small>
@@ -1391,7 +1402,7 @@ exercise says otherwise.
 
     </details>
 
-13. **A permanent connection**: Give the dummy card `lab10` a static address that NetworkManager saves, and see when the
+12. **A permanent connection**: Give the dummy card `lab10` a static address that NetworkManager saves, and see when the
     card gets the changes. <small>→ [A Connection of Your Own](#a-connection-of-your-own) ·
     [Changing a Connection](#changing-a-connection)</small>
 
@@ -1427,9 +1438,83 @@ Each exercise starts with its **goal**; you choose the commands. At the end, che
 command worked. The exercises use the service `hello`, the connection `lab10` and the files of `~/lab10` from the First
 Steps.
 
+**The bus**
+
+13. **Started by a message**: Some services do not run until a program asks for them. Find them on the system bus,
+    start one with its tool, and find the buses of your session. <small>→ [The Bus in Depth](#the-bus-in-depth)</small>
+
+    1. list the names of the system bus that have no process; how many are there?
+    2. run `hostnamectl`, then find `org.freedesktop.hostname1` in the list, at once and a minute later;
+    3. find the state of `systemd-hostnamed.service` at boot, and what started it;
+    4. list the names on your session bus, and find the process that has `org.freedesktop.systemd1` there.
+
+    <details className="reveal">
+    <summary>Hint</summary>
+
+    `man busctl`: search for `activatable` and `--user`; `systemctl list-unit-files`.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. `busctl list | grep -c activatable`: a few dozen, such as `org.freedesktop.hostname1`,
+       `org.freedesktop.timedate1` and `org.freedesktop.locale1`.
+    2. At once: a PID, the process `systemd-hostnam` (15 characters of `systemd-hostnamed`), the unit
+       `systemd-hostnamed.service`; a minute later: `(activatable)` again.
+    3. `systemctl is-enabled systemd-hostnamed`: `static`; the bus asked systemd to start it, for the call of
+       `hostnamectl`.
+    4. `busctl --user list`: the names of the programs of your session; `org.freedesktop.systemd1` is your own
+       `systemd --user` (`ps -o pid,user,args -p <PID>`), not PID 1.
+
+    </details>
+
+14. **Watch `nmcli` at work**: `nmcli` does no work itself. Watch the messages that it sends to NetworkManager, and the
+    news that NetworkManager announces. <small>→ [The Bus in Depth](#the-bus-in-depth)</small>
+
+    1. in a second terminal, watch the messages of NetworkManager; in the first one, run `nmcli device status`;
+    2. find the call of `nmcli`, its method, and the reply to it;
+    3. now run `sudo nmcli connection up lab10`; find a signal of NetworkManager.
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. `sudo busctl monitor org.freedesktop.NetworkManager`.
+    2. `Type=method_call`, with `Sender=` the connection of `nmcli`, `Destination=` the connection of NetworkManager,
+       and `Member=GetManagedObjects`; then a `Type=method_return` with `ReplyCookie=` equal to the `Cookie=` of the
+       call.
+    3. Blocks `Type=signal` with `Sender=` NetworkManager and no `Destination=`, such as `Member=StateChanged` or
+       `Member=PropertiesChanged`, while `lab10` is activated.
+
+    **Why:** a call has one sender, one receiver and a reply; a signal goes to everybody who listens.
+
+    </details>
+
+15. **A reload, by hand**: `systemctl reload NetworkManager` runs the `ExecReload=` of NetworkManager. Find out what it
+    sends, then send the same call yourself. <small>→ [The Bus in Depth](#the-bus-in-depth)</small>
+
+    1. print the line `ExecReload=` of NetworkManager; name each of its parts: the service, the object, the interface,
+       the method, and the type and the value;
+    2. watch the messages of NetworkManager while you run `sudo systemctl reload NetworkManager`; who sent the call?
+    3. send the same call yourself, with `sudo busctl call`, and find it in the journal of NetworkManager.
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. `systemctl cat NetworkManager | grep ExecReload`: `org.freedesktop.NetworkManager` (the service),
+       `/org/freedesktop/NetworkManager` (the object), `org.freedesktop.NetworkManager` (the interface), `Reload` (the
+       method), `u` and `0` (a number, zero).
+    2. A `Type=method_call` with `Member=Reload`, sent by `busctl`, which systemd ran; then its `method_return`.
+    3. `sudo busctl call`, followed by the 6 parts of step 1, prints nothing: the reply is empty;
+       `journalctl -u NetworkManager -n 5` has the lines of a reload.
+
+    **Why:** a tool, `systemctl` or yours, only sends a call; the service does the work.
+
+    </details>
+
 **The journal**
 
-14. **Your own messages**: Your backup script should write its progress and its errors in the journal, like a service,
+16. **Your own messages**: Your backup script should write its progress and its errors in the journal, like a service,
     so that you can filter them later. <small>→ [Logs](#logs-journalctl)</small>
 
     1. write `backup started` in the journal, with the name `backup`, then `disk full`, with the name `backup` and the
@@ -1455,7 +1540,7 @@ Steps.
 
     </details>
 
-15. **Who wrote it**: Every line of the journal has hidden fields. Find them for a line of `hello`, and use them to find
+17. **Who wrote it**: Every line of the journal has hidden fields. Find them for a line of `hello`, and use them to find
     the lines of all the processes of `student`. <small>→ [Logs](#logs-journalctl)</small>
 
     1. print the last line of `hello` with all its fields;
@@ -1485,8 +1570,9 @@ Steps.
 
 **Your own services**
 
-16. **A web server for your notes**: You want your notes served on port `8080`, all the time, by a service that runs as
-    `student`. <small>→ [Your Own Service](#your-own-service) · [Listening Programs](/docs/labs/09#listening-programs-ss)</small>
+18. **A web server for your notes**: You want your notes served on port `8080`, all the time, by a service that runs as
+    `student`.
+    <small>→ [Your Own Service](#your-own-service) · [Listening Programs](/docs/labs/09#listening-programs-ss)</small>
 
     1. create `/srv/lab10/www/`, owned by `student`, with an `index.html` that holds `<h1>My notes</h1>`;
     2. write `notes.service`, which runs `/usr/bin/python3 -m http.server 8080 --directory /srv/lab10/www` as
@@ -1506,7 +1592,35 @@ Steps.
 
     </details>
 
-17. **The missing line**: In a terminal, `python3 -m http.server` first prints `Serving HTTP on ...`; the journal of
+19. **A drop-in**: A Romanian colleague wants `hello` to greet in Romanian. Make it say `salut`, without changing
+    `hello.service`, then undo the change. <small>→ [Changing a Unit](#changing-a-unit-drop-ins)</small>
+
+    1. set the variable `GREETING` to `salut` for `hello`, with a drop-in, and restart it;
+    2. check the change in `systemctl status` and in the journal;
+    3. print every file that systemd reads for `hello`, in order;
+    4. delete your drop-in, restart `hello`, and check that it says `hello` again.
+
+    <details className="reveal">
+    <summary>Hint</summary>
+
+    `man systemd.exec`: search for `Environment=`; `man systemctl`: search for `edit` and `revert`.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. `sudo systemctl edit hello`, with `[Service]` and `Environment=GREETING=salut`; `sudo systemctl restart hello`.
+    2. `Drop-In: ... /etc/systemd/system/hello.service.d └─override.conf`; `salut from fedora`.
+    3. `systemctl cat hello`: `/etc/systemd/system/hello.service`,
+       `/usr/lib/systemd/system/service.d/10-timeout-abort.conf` (only on Fedora) and
+       `/etc/systemd/system/hello.service.d/override.conf`.
+    4. `sudo systemctl revert hello`: `Removed '/etc/systemd/system/hello.service.d/override.conf'.` and the folder;
+       after `sudo systemctl restart hello`: `hello from fedora`.
+
+    </details>
+
+20. **The missing line**: In a terminal, `python3 -m http.server` first prints `Serving HTTP on ...`; the journal of
     `notes` does not have this line. Find out why, and fix it without changing `notes.service`.
     <small>→ [Changing a Unit](#changing-a-unit-drop-ins) · [Troubleshooting](#troubleshooting)</small>
 
@@ -1534,7 +1648,7 @@ Steps.
 
     </details>
 
-18. **Another port**: Another program needs port `8080`: move `notes` to port `8081`, with a drop-in.
+21. **Another port**: Another program needs port `8080`: move `notes` to port `8081`, with a drop-in.
     <small>→ [Replace or Add](#replace-or-add)</small>
 
     1. add to the drop-in of `notes` only the new `ExecStart=` line, with `8081`, and restart `notes`; what does
@@ -1553,7 +1667,7 @@ Steps.
 
     </details>
 
-19. **A gentle stop**: `systemctl stop` sends `SIGTERM` first, so that a service can clean up. Write a service that uses
+22. **A gentle stop**: `systemctl stop` sends `SIGTERM` first, so that a service can clean up. Write a service that uses
     it, and one that ignores it. <small>→ [Start, Stop, Restart, Reload](#start-stop-restart-reload) ·
     [Cleaning Up](/docs/labs/08#cleaning-up-trap)</small>
 
@@ -1583,7 +1697,7 @@ Steps.
 
     </details>
 
-20. **A crash loop**: A service that crashes at once, with `Restart=always`: how often does systemd try again, and when
+23. **A crash loop**: A service that crashes at once, with `Restart=always`: how often does systemd try again, and when
     does it give up? <small>→ [When It Crashes or Fails](#when-it-crashes-or-fails)</small>
 
     1. write `loop.service`, which runs `/bin/false`, with `Restart=always`; start it; what does the journal say, and
@@ -1609,7 +1723,7 @@ Steps.
 
     </details>
 
-21. **At a given time**: Write the date in `/srv/lab10/stamps.txt` at every minute, with a timer.
+24. **At a given time**: Write the date in `/srv/lab10/stamps.txt` at every minute, with a timer.
     <small>→ [Units](#units)</small>
 
     1. write `stamp.service`, of `Type=oneshot`, which adds the output of `date` to `/srv/lab10/stamps.txt`;
@@ -1641,7 +1755,7 @@ Steps.
 
 **Dependencies and the boot**
 
-22. **Who wants it**: Find out, from the units, why NetworkManager starts at every boot.
+25. **Who wants it**: Find out, from the units, why NetworkManager starts at every boot.
     <small>→ [Targets](#targets) · [What `enable` Does](#what-enable-does)</small>
 
     1. print the default target;
@@ -1661,7 +1775,7 @@ Steps.
 
     </details>
 
-23. **What `enable` does**: Do by hand what `systemctl enable` does for `hello`, and see why some units cannot be
+26. **What `enable` does**: Do by hand what `systemctl enable` does for `hello`, and see why some units cannot be
     enabled. <small>→ [What `enable` Does](#what-enable-does)</small>
 
     1. disable `hello`; check that the link is gone;
@@ -1679,7 +1793,7 @@ Steps.
 
     </details>
 
-24. **First, then second**: A web application must start only after its database is ready. Try it with two small jobs.
+27. **First, then second**: A web application must start only after its database is ready. Try it with two small jobs.
     <small>→ [What and When](#what-and-when-wants-and-after)</small>
 
     1. write `first.service` (`Type=oneshot`), which prints `first: start`, sleeps 3 seconds and prints `first: done`;
@@ -1707,7 +1821,7 @@ Steps.
 
     </details>
 
-25. **A must**: The database is broken: with `Wants=`, the application starts anyway. Make it refuse to start.
+28. **A must**: The database is broken: with `Wants=`, the application starts anyway. Make it refuse to start.
     <small>→ [What and When](#what-and-when-wants-and-after)</small>
 
     1. put back `After=first.service` in `second.service`; make `first` fail (its command becomes `/bin/false`), and
@@ -1725,7 +1839,39 @@ Steps.
 
     </details>
 
-26. **The slowest at boot**: Find how long your computer took to start, and which units made it wait.
+29. **Together or never**: A web application must stop when its database crashes, and two programs that use the same
+    port must never run together. Try both with small services.
+    <small>→ [What and When](#what-and-when-wants-and-after)</small>
+
+    1. write `back.service` and `app.service`, both running `/bin/sleep infinity`; `app` requires `back` and starts
+       after it; start `app`, then make `back` crash with `SIGKILL`; what is the state of `app`?
+    2. change `Requires=` to `BindsTo=` in `app`, start `app` again, and crash `back` again;
+    3. write `day.service` and `night.service`, both running `/bin/sleep infinity`, where `night` conflicts with `day`;
+       start `day`, then `night`, then `day` again: which one runs each time?
+
+    <details className="reveal">
+    <summary>Hint</summary>
+
+    `man systemd.unit`: search for `BindsTo=` and `Conflicts=`; `sudo systemctl kill -s KILL <UNIT>` crashes a
+    service.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. `back` is `failed`, `app` is still `active`: `Requires=` stops `app` only when `back` is stopped on purpose
+       (`sudo systemctl stop back` stops `app` too).
+    2. After `daemon-reload` and `start app`: the crash of `back` stops `app` (`inactive`); its journal has
+       `Stopped app.service`.
+    3. `start night` stops `day`; `start day` stops `night`: only one of them runs, the last one started.
+
+    **Why:** `BindsTo=` follows the other unit for any reason, `Requires=` only for a stop on purpose; a conflict goes
+    both ways.
+
+    </details>
+
+30. **The slowest at boot**: Find how long your computer took to start, and which units made it wait.
     <small>→ [The Time of the Boot](#the-time-of-the-boot-systemd-analyze)</small>
 
     1. print the time of the last boot, in parts;
@@ -1743,8 +1889,9 @@ Steps.
 
 **The network**
 
-27. **A connection file**: Write the connection `lab10b`, on the dummy card `lab10b`, with the static address
-    `192.168.20.50/24`, by hand, without `nmcli connection add`. <small>→ [A Connection File](#a-connection-file)</small>
+31. **A connection file**: Write the connection `lab10b`, on the dummy card `lab10b`, with the static address
+    `192.168.20.50/24`, by hand, without `nmcli connection add`.
+    <small>→ [A Connection File](#a-connection-file)</small>
 
     1. write the file with `sudo nano`, and make NetworkManager read the files; is `lab10b` in the list of the
        connections?
@@ -1762,7 +1909,7 @@ Steps.
 
     </details>
 
-28. **A route through a gateway**: The network `10.10.0.0/16` is behind a router, `192.168.10.1`, which you reach
+32. **A route through a gateway**: The network `10.10.0.0/16` is behind a router, `192.168.10.1`, which you reach
     through `lab10`. Add the route to the connection `lab10`, permanently.
     <small>→ [A Connection of Your Own](#a-connection-of-your-own) · [The Routing Table](/docs/labs/09#the-routing-table-ip-route)</small>
 
@@ -1787,7 +1934,7 @@ Steps.
 
     </details>
 
-29. **What NetworkManager did at boot**: From the journal of this boot, find when your card got its address from
+33. **What NetworkManager did at boot**: From the journal of this boot, find when your card got its address from
     DHCP, which address, and for how long. <small>→ [The Network Is a Service](#the-network-is-a-service) ·
     [What Your Computer Received](/docs/labs/09#what-your-computer-received)</small>
 
@@ -1805,23 +1952,58 @@ Steps.
 
 **Clean up**
 
-30. **Clean up**: Remove everything that the lab created: the services and their files, the connections, the
+34. **DHCP, both ways**: Get an address from a DHCP server: by hand, in a container, then permanently, through
+    NetworkManager. <small>→ [The Network Is a Service](#the-network-is-a-service) ·
+    [Asking for an Address](/docs/labs/09#asking-for-an-address-dhclient)</small>
+
+    ```bash
+    sudo podman rm -f -t 0 dhcp client &> /dev/null
+    sudo podman run -d --name dhcp --hostname dhcp --ip 10.88.0.10 --cap-add NET_ADMIN,NET_RAW lab09 \
+        dnsmasq -d --conf-file=/dev/null --user=root --no-ping --dhcp-range=10.88.0.200,10.88.0.209,10m \
+        --dhcp-option=option:router,10.88.0.1
+    sudo podman run -d --name client --hostname client --ip 10.88.0.12 --cap-add NET_ADMIN,NET_RAW lab09 sleep infinity
+    ```
+
+    1. in `client`, ask for an address with `dhclient`, check it, then give it back;
+    2. make the connection `lab10` ask for its IPv4 address from DHCP, with no static address and no IPv6; apply it,
+       and follow the journal of NetworkManager in a second terminal; what happens?
+    3. put `lab10` back as it was: the static address `192.168.10.60/24`, and IPv6 `auto`.
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. `sudo podman exec client dhclient -v eth0`: `DHCPOFFER of 10.88.0.20x`, `bound to 10.88.0.20x`;
+       `ip -br address` in `client` has this second address; `dhclient -r -v eth0` gives it back.
+    2. `sudo nmcli connection modify lab10 ipv4.method auto ipv4.addresses "" ipv6.method disabled`, then
+       `sudo nmcli connection up lab10`: it waits, then `Error: Connection activation failed`; the journal has
+       `dhcp4 (lab10): activation: beginning transaction (timeout in 45 seconds)`, and 45 seconds later the activation
+       fails: nobody answers on a card that is connected to nothing.
+    3. `sudo nmcli connection modify lab10 ipv4.method manual ipv4.addresses 192.168.10.60/24 ipv6.method auto`,
+       `sudo nmcli connection up lab10`.
+
+    **Why:** `dhclient` is a DHCP client that you run once, by hand; `ipv4.method auto` makes NetworkManager the DHCP
+    client of the card, at every activation and every boot.
+
+    </details>
+
+35. **Clean up**: Remove everything that the lab created: the services and their files, the connections, the
     container and the files. <small>→ [Exercises](#exercises)</small>
 
     1. stop and disable the services, delete their unit files, drop-ins and scripts, and make systemd forget them:
 
        ```bash
-       for u in hello notes stamp.timer loop polite stubborn; do
+       for u in hello notes stamp.timer loop polite stubborn app back day night; do
            sudo systemctl disable --now "$u" &> /dev/null
        done
        sudo rm -rf /etc/systemd/system/{hello,notes,stamp,loop,polite,stubborn,first,second,quiet}.service* \
+           /etc/systemd/system/{app,back,day,night}.service \
            /etc/systemd/system/stamp.timer
        sudo rm -f /usr/local/bin/{hello,polite,stubborn}.sh
        sudo systemctl daemon-reload
        sudo systemctl reset-failed
        ```
 
-    2. delete the connections `lab10` and `lab10b`, and the container `pc1`;
+    2. delete the connections `lab10` and `lab10b`, and the containers `pc1`, `dhcp` and `client`;
     3. delete `/srv/lab10` and `~/lab10`.
 
     <details className="reveal">
@@ -1829,7 +2011,7 @@ Steps.
 
     1. `systemctl list-unit-files 'hello*' 'notes*' 'stamp*'`: `0 unit files listed.`
     2. `sudo nmcli connection delete lab10 lab10b`; `ip link show lab10`: `Device "lab10" does not exist.`;
-       `sudo podman rm -f -t 0 pc1`.
+       `sudo podman rm -f -t 0 pc1 dhcp client`.
     3. `sudo rm -rf /srv/lab10`, `rm -rf ~/lab10`.
 
     </details>
@@ -1837,8 +2019,9 @@ Steps.
 ### 📝 Challenges {/* #challenges */}
 
 These exercises are like the ones at the exam: each one gives a **result** to reach, not the steps, and ends with the
-**Check** that will grade it. Several need [Dependencies and the Boot](#dependencies-and-the-boot). They all start from
-this setup; then each challenge creates its own files, with commands that you can run again to start over:
+**Check** that will grade it. Several need [D-Bus, Drop-ins and Dependencies](#d-bus-drop-ins-and-dependencies). They
+all start from this setup; then each challenge creates its own files, with commands that you can run again to start
+over:
 
 ```bash
 for u in bob carol; do id "$u" &> /dev/null || sudo useradd -m -s /bin/bash "$u"; done
@@ -1864,7 +2047,7 @@ sudo podman rm -f -t 0 exam-pc &> /dev/null
 sudo rm -rf /srv/exam
 ```
 
-31. **Predict the state**: On paper, write the output of `systemctl is-active exam-tick` and of
+36. **Predict the state**: On paper, write the output of `systemctl is-active exam-tick` and of
     `systemctl is-enabled exam-tick` after each command, then prove each line. The unit comes from a "package":
 
     ```bash
@@ -1897,7 +2080,7 @@ sudo rm -rf /srv/exam
 
     </details>
 
-32. **The broken web server**: Make `exam-web` serve the page of `/srv/exam/site/` on port `8090`, as `bob`, now and
+37. **The broken web server**: Make `exam-web` serve the page of `/srv/exam/site/` on port `8090`, as `bob`, now and
     at every boot. Change only `/etc/systemd/system/exam-web.service`.
 
     ```bash
@@ -1924,7 +2107,7 @@ sudo rm -rf /srv/exam
 
     </details>
 
-33. **Without touching the package**: `exam-pkg` comes from a package. Without changing its files, make it run as
+38. **Without touching the package**: `exam-pkg` comes from a package. Without changing its files, make it run as
     `carol`, say `tock` instead of `tick`, start again after **any** exit, and start at every boot.
 
     ```bash
@@ -1946,9 +2129,10 @@ sudo rm -rf /srv/exam
 
     </details>
 
-34. **A counter of your own**: Write the service `exam-counter`, which adds to `/srv/exam/counter.txt` a number every
+39. **A counter of your own**: Write the service `exam-counter`, which adds to `/srv/exam/counter.txt` a number every
     second (`1`, `2`, `3`, ...), as `carol`. It starts at every boot; after a crash, systemd starts it again, and it
-    goes on from the last number in the file, not from `1`.
+    goes on from the last number in the file, not from `1`. You may change the owner or the permissions of
+    `/srv/exam` so that `carol` can write there.
 
     <details className="reveal">
     <summary>Check</summary>
@@ -1960,7 +2144,7 @@ sudo rm -rf /srv/exam
 
     </details>
 
-35. **First the database**: Write two `oneshot` services. `exam-db` sleeps 3 seconds, then adds `db ready` to
+40. **First the database**: Write two `oneshot` services. `exam-db` sleeps 3 seconds, then adds `db ready` to
     `/srv/exam/order.log`; `exam-app` adds `app started`. `sudo systemctl start exam-app` must start `exam-db`, wait
     for it, then start `exam-app`; if `exam-db` fails, `exam-app` must not start.
 
@@ -1974,7 +2158,7 @@ sudo rm -rf /srv/exam
 
     </details>
 
-36. **Find the culprit**: Three services start; one fails, one says a secret word once, one is quiet. Using only
+41. **Find the culprit**: Three services start; one fails, one says a secret word once, one is quiet. Using only
     `systemctl` and `journalctl`, write in `/srv/exam/answers.txt`, one per line: the failed unit, its exit status
     (a number), the secret word, and the PID of the process that said it.
 
@@ -2003,7 +2187,7 @@ sudo rm -rf /srv/exam
 
     </details>
 
-37. **Back on the network**: The container `exam-pc` lost its configuration. Working only **inside** it, give it the
+42. **Back on the network**: The container `exam-pc` lost its configuration. Working only **inside** it, give it the
     address `10.88.0.177/16`, and no other IPv4 address, so that it reaches `8.8.8.8` and finds `upb.ro`.
 
     ```bash
@@ -2022,7 +2206,7 @@ sudo rm -rf /srv/exam
 
     </details>
 
-38. **A permanent connection, by hand**: Write, by hand, the NetworkManager connection `exam`, on the dummy card
+43. **A permanent connection, by hand**: Write, by hand, the NetworkManager connection `exam`, on the dummy card
     `exam0`, with the addresses `192.168.77.1/24` and `192.168.78.1/24`, and a route to `10.77.0.0/16` through
     `192.168.77.254`. Do not use `nmcli connection add` or `modify`. It must still work after
     `sudo systemctl restart NetworkManager`.
@@ -2033,6 +2217,29 @@ sudo rm -rf /srv/exam
     `ip -br address show exam0`: `192.168.77.1/24 192.168.78.1/24`; `ip route show 10.77.0.0/16`:
     `10.77.0.0/16 via 192.168.77.254 dev exam0 proto static ...`; `sudo stat -c '%a %U' <FILE>`: `600 root`; the same
     after `sudo systemctl restart NetworkManager`.
+
+    </details>
+
+44. **Who answers**: On paper, write, for each command, the name on the system bus that it calls, and the process
+    that has this name. Prove each answer with `busctl` (run the commands **without** `sudo`).
+
+    `hostnamectl`, `timedatectl`, `loginctl`, `nmcli general`, `systemctl status NetworkManager`, `resolvectl`.
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    | Command                           | Name on the bus                  | Process             |
+    | --------------------------------- | -------------------------------- | ------------------- |
+    | `hostnamectl`                     | `org.freedesktop.hostname1`      | `systemd-hostnamed` |
+    | `timedatectl`                     | `org.freedesktop.timedate1`      | `systemd-timedated` |
+    | `loginctl`                        | `org.freedesktop.login1`         | `systemd-logind`    |
+    | `nmcli general`                   | `org.freedesktop.NetworkManager` | `NetworkManager`    |
+    | `systemctl status NetworkManager` | `org.freedesktop.systemd1`       | `systemd` (PID 1)   |
+    | `resolvectl`                      | `org.freedesktop.resolve1`       | `systemd-resolved`  |
+
+    The proof: `sudo busctl monitor <NAME>` while the command runs shows its `method_call` (enough as a proof: for a
+    name that starts its service at the first call, the monitor may miss the reply); `busctl list`, right after the
+    command, gives the process of the name.
 
     </details>
 
@@ -2048,7 +2255,7 @@ assistant. There are no wrong answers for the last two.
 5. Where do the messages of a service go? How do you see only the errors of one service, since the boot?
 6. Why did systemd start `hello` again after `kill -9`, but not after `systemctl stop`? When do you need
    `daemon-reload`?
-7. What is a **drop-in**? Why does a drop-in that changes the command start with an empty `ExecStart=`?
+7. What does systemd do with a line of a unit file that it cannot read? How do you find such a line?
 8. What is the difference between `ip address add` and `nmcli connection modify`? Which one survives a reboot, and why?
 9. Which service of your computer surprised you, and what does it do?
 10. Which command of today will you use first, the next time something on your computer does not start?
