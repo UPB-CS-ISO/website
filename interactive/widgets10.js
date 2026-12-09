@@ -176,6 +176,237 @@ W.deps=root=>{
   draw();
 };
 
+/* ---------- D-Bus: how a message travels through the bus, step by step ---------- */
+const DB_SLOT={TOP:[245,2,150,48],L0:[8,12,164,52],L1:[8,96,164,52],L2:[8,180,164,52],R0:[468,12,164,52],R1:[468,96,164,52],R2:[468,180,164,52]};
+const DB_BUS=[226,84,188,80];
+const dbEdge=k=>{const[x,y,w,h]=DB_SLOT[k];if(k==='TOP')return[[x+w/2,y+h],[320,DB_BUS[1]]];const L=k[0]==='L',cy=y+h/2,by={0:104,1:124,2:144}[k[1]];return L?[[x+w,cy],[DB_BUS[0],by]]:[[x,cy],[DB_BUS[0]+DB_BUS[2],by]]};
+const dbSpot=(k,where)=>{if(k==='BUS')return[320,144];const[a,b]=dbEdge(k),t=where==='p'?.3:.78;return[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t]};
+const DB_KC={call:['#ffe6cc','#d79b00','call'],ret:['#d5e8d4','#82b366','reply'],sig:['#e1d5e7','#9673a6','signal'],err:['#f8cecc','#b85450','error']};
+/* the messages: the header fields of D-Bus, and the body */
+const M=(o)=>o;
+const DB_SC=[
+ {label:'1 · a name',title:'Connect and take a name',
+  procs:{TOP:['systemd','PID 1 · :1.1'],R0:['NetworkManager','PID 910 · :1.12','new'],L0:['nmcli','not running','off'],L1:['busctl monitor','PID 4301 · :1.40'],L2:['hostnamectl','not running','off'],R1:['firewalld','PID 850 · :1.9'],R2:['systemd-hostnamed','not running','off']},
+  names:[['org.freedesktop.DBus','the bus'],['org.freedesktop.systemd1',':1.1'],['org.fedoraproject.FirewallD1',':1.9']],
+  steps:[
+  {x:'systemd has just started <b>NetworkManager</b>. To talk on the system bus, it connects to the bus\'s socket, <code>/run/dbus/system_bus_socket</code>: a socket of 03 - Processes, one per program.',hot:['R0'],conn:{R0:1}},
+  {x:'Its first message is always <code>Hello</code>, to the bus itself (<code>org.freedesktop.DBus</code>).',hot:['R0'],env:[['R0','b','call']],msg:M({type:'method_call',serial:'1',destination:'org.freedesktop.DBus',path:'/org/freedesktop/DBus',member:'org.freedesktop.DBus.Hello',body:'(none)'}),log:'method_call  → org.freedesktop.DBus  Hello'},
+  {x:'The bus answers with a <b>unique name</b>, <code>:1.12</code>: like a phone number, one per connection, never reused.',hot:['R0'],env:[['R0','p','ret']],msg:M({type:'method_return',reply_serial:'1',sender:'org.freedesktop.DBus',destination:':1.12',body:'":1.12"'}),uniq:{R0:':1.12'},log:'method_return → :1.12  ":1.12"'},
+  {x:'Then it asks for a <b>well-known name</b>, the one its tools will use: <code>RequestName("org.freedesktop.NetworkManager")</code>.',hot:['R0'],env:[['R0','b','call']],msg:M({type:'method_call',serial:'2',sender:':1.12',destination:'org.freedesktop.DBus',path:'/org/freedesktop/DBus',member:'org.freedesktop.DBus.RequestName',signature:'su',body:'"org.freedesktop.NetworkManager", 4'}),log:'method_call  :1.12 → org.freedesktop.DBus  RequestName'},
+  {x:'The bus checks its <b>rules</b> (<code>/usr/share/dbus-1/system.d/*.conf</code>: only root may own this name), writes the name in its table and answers <code>1</code>: you are the owner.',hot:['R0'],env:[['R0','p','ret']],msg:M({type:'method_return',reply_serial:'2',sender:'org.freedesktop.DBus',destination:':1.12',body:'1 (PRIMARY_OWNER)'}),addName:['org.freedesktop.NetworkManager',':1.12'],newName:'org.freedesktop.NetworkManager',log:'method_return → :1.12  1'},
+  {x:'The bus announces it with a <b>signal</b>, <code>NameOwnerChanged</code>. systemd listens: NetworkManager has <code>Type=dbus</code>, so this is the moment it becomes <b>active (running)</b>.',hot:['TOP','L1'],env:[['TOP','p','sig'],['L1','p','sig']],msg:M({type:'signal',sender:'org.freedesktop.DBus',path:'/org/freedesktop/DBus',member:'org.freedesktop.DBus.NameOwnerChanged',signature:'sss',body:'"org.freedesktop.NetworkManager", "", ":1.12"'}),log:'signal  org.freedesktop.DBus  NameOwnerChanged'},
+ ]},
+ {label:'2 · a call',title:'A method call and its reply',
+  procs:{TOP:['systemd','PID 1 · :1.1'],R0:['NetworkManager','PID 910 · :1.12'],L0:['nmcli','PID 4310 · :1.57','new'],L1:['busctl monitor','PID 4301 · :1.40'],L2:['hostnamectl','not running','off'],R1:['firewalld','PID 850 · :1.9'],R2:['systemd-hostnamed','not running','off']},
+  names:[['org.freedesktop.DBus','the bus'],['org.freedesktop.systemd1',':1.1'],['org.fedoraproject.FirewallD1',':1.9'],['org.freedesktop.NetworkManager',':1.12']],
+  cmd:'sudo nmcli connection up "Wired connection 1"',
+  steps:[
+  {x:'You type <code>nmcli connection up</code>. <code>nmcli</code> is a client: it connected, got <code>:1.57</code>, and now builds a <b>message</b>: a call of the method <code>ActivateConnection</code>.',hot:[],env:[['L0','p','call']],msg:M({type:'method_call',serial:'7',destination:'org.freedesktop.NetworkManager',path:'/org/freedesktop/NetworkManager',member:'org.freedesktop.NetworkManager.ActivateConnection',signature:'ooo',body:'"/org/freedesktop/NetworkManager/Settings/1", "/org/freedesktop/NetworkManager/Devices/2", "/"'})},
+  {x:'The address has four parts: the <b>destination</b> (who), the object <b>path</b> (which thing), the <b>interface</b> and the <b>member</b> (which method). It writes the message to its socket.',hot:['L0'],env:[['L0','b','call']],msg:'same',log:'method_call  :1.57 → org.freedesktop.NetworkManager  ActivateConnection'},
+  {x:'The bus reads it, writes the true <b>sender</b> <code>:1.57</code> (a program cannot lie about who it is), checks its rules, and finds the destination in its <b>table</b>: <code>:1.12</code>.',hot:['L0'],env:[['BUS','','call']],msg:M({type:'method_call',serial:'7',sender:':1.57',destination:'org.freedesktop.NetworkManager',path:'/org/freedesktop/NetworkManager',member:'org.freedesktop.NetworkManager.ActivateConnection',signature:'ooo',body:'"/org/freedesktop/NetworkManager/Settings/1", "/org/…/Devices/2", "/"'}),hlName:'org.freedesktop.NetworkManager',fill:['sender']},
+  {x:'The bus writes the message to the socket of NetworkManager, which was <b>sleeping</b> on it: the kernel wakes it up.',hot:['R0'],env:[['R0','p','call']],msg:'same'},
+  {x:'NetworkManager does the work: it configures the card in the kernel. A root service does it, not <code>nmcli</code>.',hot:[],env:[['R0','p','call']],work:'R0',msg:'same'},
+  {x:'It sends a <b>method return</b>: <code>reply_serial 7</code> says which call it answers, the destination is the sender of the call, <code>:1.57</code>.',hot:['R0'],env:[['R0','b','ret']],msg:M({type:'method_return',reply_serial:'7',sender:':1.12',destination:':1.57',signature:'o',body:'"/org/freedesktop/NetworkManager/ActiveConnection/4"'}),log:'method_return :1.12 → :1.57  "/org/…/ActiveConnection/4"'},
+  {x:'The bus routes the reply to <code>:1.57</code>. <code>busctl monitor</code> (a program that asked to see every message) got a copy of both.',hot:['L0'],env:[['L0','p','ret']],msg:'same'},
+  {x:'<code>nmcli</code> prints the result and exits; its connection to the bus closes, its unique name is gone.',hot:[],env:[],gone:'L0',msg:'same',out:'Connection successfully activated (D-Bus active path: …/ActiveConnection/4)'},
+ ]},
+ {label:'3 · a signal',title:'A signal: news for everyone who listens',
+  procs:{TOP:['systemd','PID 1 · :1.1'],R0:['NetworkManager','PID 910 · :1.12'],L0:['nmcli','not running','off'],L1:['nmcli monitor','PID 4320 · :1.62','new'],L2:['hostnamectl','not running','off'],R1:['firewalld','PID 850 · :1.9'],R2:['systemd-hostnamed','not running','off']},
+  rules:[[':1.9','sender=…NetworkManager, member=StateChanged'],[':1.1',"member=NameOwnerChanged"]],
+  cmd:'nmcli monitor',
+  steps:[
+  {x:'A signal has <b>no destination</b>: the bus sends it to every program that asked for it. Programs ask with a <b>match rule</b>; firewalld and systemd already have some.',hot:[]},
+  {x:'You start <code>nmcli monitor</code>: it calls <code>AddMatch</code> on the bus: "send me the signals of NetworkManager".',hot:['L1'],env:[['L1','b','call']],msg:M({type:'method_call',serial:'3',sender:':1.62',destination:'org.freedesktop.DBus',member:'org.freedesktop.DBus.AddMatch',signature:'s',body:'"type=\'signal\',sender=\'org.freedesktop.NetworkManager\'"'}),addRule:[':1.62',"sender=…NetworkManager"],log:'method_call  :1.62 → org.freedesktop.DBus  AddMatch'},
+  {x:'The cable is plugged in: NetworkManager emits the signal <code>StateChanged</code>, with the new state, <code>70</code> (connected).',hot:['R0'],env:[['R0','b','sig']],msg:M({type:'signal',sender:':1.12',path:'/org/freedesktop/NetworkManager',member:'org.freedesktop.NetworkManager.StateChanged',signature:'u',body:'70 (CONNECTED_GLOBAL)'}),log:'signal  :1.12  StateChanged 70'},
+  {x:'The bus compares the signal with every <b>match rule</b>: two match. systemd\'s rule is about another signal.',hot:[],env:[['BUS','','sig']],msg:'same',hlRules:[':1.62',':1.9']},
+  {x:'It sends a <b>copy</b> to each one. Nobody answers a signal; NetworkManager does not even know who got it.',hot:['L1','R1'],env:[['L1','p','sig'],['R1','p','sig']],msg:'same'},
+  {x:'<code>nmcli monitor</code> prints the news; firewalld uses it to put the card in its zone.',hot:[],env:[],msg:'same',out:'NetworkManager is now in the \'connected\' state'},
+ ]},
+ {label:'4 · activation',title:'Started by a message',
+  procs:{TOP:['systemd','PID 1 · :1.1'],R0:['NetworkManager','PID 910 · :1.12'],L0:['nmcli','not running','off'],L1:['busctl monitor','PID 4301 · :1.40'],L2:['hostnamectl','PID 4330 · :1.70','new'],R1:['firewalld','PID 850 · :1.9'],R2:['systemd-hostnamed','PID 1999 · :1.88','off']},
+  names:[['org.freedesktop.DBus','the bus'],['org.freedesktop.systemd1',':1.1'],['org.freedesktop.NetworkManager',':1.12'],['org.freedesktop.hostname1','(activatable)']],
+  cmd:'hostnamectl',
+  steps:[
+  {x:'<code>hostnamectl</code> asks <code>org.freedesktop.hostname1</code> for its properties. Nobody owns that name: <code>systemd-hostnamed</code> does not run.',hot:['L2'],env:[['L2','b','call']],msg:M({type:'method_call',serial:'2',sender:':1.70',destination:'org.freedesktop.hostname1',path:'/org/freedesktop/hostname1',member:'org.freedesktop.DBus.Properties.GetAll',signature:'s',body:'"org.freedesktop.hostname1"'}),log:'method_call  :1.70 → org.freedesktop.hostname1  GetAll'},
+  {x:'The name is <b>activatable</b>: a file in <code>/usr/share/dbus-1/system-services/</code> says <code>SystemdService=dbus-org.freedesktop.hostname1.service</code>. The bus <b>keeps the message</b> in a queue.',hot:[],env:[['BUS','','call']],msg:'same',hlName:'org.freedesktop.hostname1'},
+  {x:'The bus asks systemd to start that unit: a signal <code>ActivationRequest</code> to systemd.',hot:['TOP'],env:[['BUS','','call'],['TOP','p','sig']],msg:M({type:'signal',sender:'org.freedesktop.DBus',destination:':1.1',path:'/org/freedesktop/DBus',member:'org.freedesktop.systemd1.Activator.ActivationRequest',signature:'s',body:'"dbus-org.freedesktop.hostname1.service"'}),log:'signal  org.freedesktop.DBus → :1.1  ActivationRequest'},
+  {x:'systemd forks and execs <code>systemd-hostnamed</code>: it is a service, its parent is PID 1.',hot:[],env:[['BUS','','call']],start:'R2',msg:'same'},
+  {x:'The new process connects (<code>Hello</code>: <code>:1.88</code>) and takes its name (<code>RequestName</code>). Now the table has an owner.',hot:['R2'],env:[['BUS','','call'],['R2','b','call']],uniq:{R2:':1.88'},addName:['org.freedesktop.hostname1',':1.88'],newName:'org.freedesktop.hostname1',msg:M({type:'method_call',serial:'2',sender:':1.88',destination:'org.freedesktop.DBus',member:'org.freedesktop.DBus.RequestName',signature:'su',body:'"org.freedesktop.hostname1", 4'}),log:'method_call  :1.88 → org.freedesktop.DBus  RequestName'},
+  {x:'The bus delivers the call that was waiting, to <code>:1.88</code>.',hot:['R2'],env:[['R2','p','call']],msg:M({type:'method_call',serial:'2',sender:':1.70',destination:'org.freedesktop.hostname1',path:'/org/freedesktop/hostname1',member:'org.freedesktop.DBus.Properties.GetAll',signature:'s',body:'"org.freedesktop.hostname1"'}),hlName:'org.freedesktop.hostname1'},
+  {x:'The reply goes back to <code>:1.70</code>; <code>hostnamectl</code> prints it. Nobody started the service by hand: <b>no message, no process</b>.',hot:['R2','L2'],env:[['L2','p','ret']],msg:M({type:'method_return',reply_serial:'2',sender:':1.88',destination:':1.70',signature:'a{sv}',body:'{"Hostname": "iso", "Chassis": "vm", …}'}),out:' Static hostname: iso\n       Icon name: computer-vm …',log:'method_return :1.88 → :1.70'},
+ ]},
+ {label:'5 · refused',title:'The bus says no',
+  procs:{TOP:['systemd','PID 1 · :1.1'],R0:['NetworkManager','PID 910 · :1.12'],L0:['my-app.py','PID 4340 · :1.75 · student','new'],L1:['busctl monitor','PID 4301 · :1.40'],L2:['hostnamectl','not running','off'],R1:['firewalld','PID 850 · :1.9'],R2:['systemd-hostnamed','not running','off']},
+  names:[['org.freedesktop.DBus','the bus'],['org.freedesktop.systemd1',':1.1'],['org.freedesktop.NetworkManager',':1.12']],
+  steps:[
+  {x:'A program of user <code>student</code> tries to take the name <code>org.freedesktop.NetworkManager</code>: it wants to pretend to be NetworkManager.',hot:['L0'],env:[['L0','b','call']],msg:M({type:'method_call',serial:'2',sender:':1.75',destination:'org.freedesktop.DBus',member:'org.freedesktop.DBus.RequestName',signature:'su',body:'"org.freedesktop.NetworkManager", 4'}),log:'method_call  :1.75 → org.freedesktop.DBus  RequestName'},
+  {x:'The bus checks its rules, <code>/usr/share/dbus-1/system.d/org.freedesktop.NetworkManager.conf</code>: <code>&lt;policy user="root"&gt;&lt;allow own="org.freedesktop.NetworkManager"/&gt;</code>. Not root: refused.',hot:[],env:[['BUS','','call']],msg:'same',hlName:'org.freedesktop.NetworkManager'},
+  {x:'Instead of a reply, an <b>error</b> message. The same rules decide who may <b>call</b> which method; for the rest, the service asks <i>polkit</i> (the password prompt of <code>nmcli</code> without <code>sudo</code>).',hot:['L0'],env:[['L0','p','err']],msg:M({type:'error',reply_serial:'2',sender:'org.freedesktop.DBus',destination:':1.75',error_name:'org.freedesktop.DBus.Error.AccessDenied',body:'"Connection \\":1.75\\" is not allowed to own the service \\"org.freedesktop.NetworkManager\\" due to security policies in the configuration file"'}),log:'error  → :1.75  AccessDenied'},
+ ]},
+];
+W.dbus=root=>{
+  let sc=0,i=0;
+  root.innerHTML=`<div class="wd"><div class="wd-h"><div><h3>Inside the bus: how a message travels</h3><p>Five stories on the system bus of the lab VM, one message at a time.</p></div><span class="badge" data-r="b"></span></div>
+  <div class="ctrls ps-c">${segHTML('sc',DB_SC.map(x=>x.label),0)}${NAV()}</div>
+  <div class="ps-x" data-r="x"></div>
+  <div class="db-b"><div class="db-pic"><svg class="f3 db-svg" viewBox="0 0 640 236" role="img" aria-label="programs connected to the system bus"><g data-r="layer"></g><g data-r="envs"></g></svg>
+  <div class="db-row"><div><div class="sc-h" data-r="th"></div><table class="nl-t db-tab" data-r="tab"></table></div><div><div class="sc-h">busctl monitor</div><pre class="sh db-mon" data-r="mon"></pre></div></div></div>
+  <div class="db-side"><div class="sc-h" data-r="mh">the message</div><table class="nl-t db-msg" data-r="msg"></table></div></div></div>`;
+  const q=Q(root);
+  q('envs').innerHTML=[0,1].map(k=>`<g class="db-env" data-e="${k}" style="opacity:0"><rect x="-27" y="-14" width="54" height="28" rx="4"/><path d="M-27,-14 L0,3 L27,-14" fill="none"/><text x="0" y="10" text-anchor="middle"></text></g>`).join('');
+  function state(){
+    const S=DB_SC[sc], st={names:(S.names||[]).map(r=>r.slice()),rules:(S.rules||[]).map(r=>r.slice()),uniq:{},conn:{},started:{},msg:null,log:[],out:null};
+    for(let k=0;k<=i;k++){const p=S.steps[k];
+      if(p.addName){const r=st.names.find(n=>n[0]===p.addName[0]);if(r)r[1]=p.addName[1];else st.names.push(p.addName.slice())}
+      if(p.addRule)st.rules.push(p.addRule.slice());
+      Object.assign(st.uniq,p.uniq||{});Object.assign(st.conn,p.conn||{});if(p.start)st.started[p.start]=1;
+      if(p.msg&&p.msg!=='same')st.msg=p.msg;if(p.log)st.log.push(p.log);if(p.out)st.out=p.out}
+    return st}
+  function draw(anim){
+    const S=DB_SC[sc], P=S.steps[i], st=state();
+    let b=R(...DB_BUS,['#f6f1f8','#9673a6'],12,2.4)+T(320,106,'the system bus',15,800,INK)+T(320,124,'dbus-broker · PID 763',12,400,MUTED);
+    for(const[k,[name,sub,mode]]of Object.entries(S.procs)){
+      const[x,y,w,h]=DB_SLOT[k];
+      const off=(mode==='off'&&!st.started[k])||P.gone===k, fresh=(mode==='new')||st.started[k];
+      const conn=!off&&!(sc===0&&k==='R0'&&!st.conn.R0);
+      const[a,c]=dbEdge(k), hot=(P.hot||[]).includes(k);
+      if(conn)b+=`<line x1="${a[0]}" y1="${a[1]}" x2="${c[0]}" y2="${c[1]}" stroke="${hot?HL:'#9673a6'}" stroke-width="${hot?4:2.2}"/>`;
+      const svc=k[0]!=='L', c2=off?['#f6f6f6','#b5b5b5']:P.work===k?['#ffe6cc',HL]:svc?GREEN:['#bac8d3','#23445d'];
+      const u=st.uniq[k]?sub.replace(/:\S+/,st.uniq[k]):sub;
+      b+=R(x,y,w,h,c2,8,P.work===k||(st.started[k]&&P.start===k)?3:fresh&&!off?2.2:1.6,off)+T(x+w/2,y+22,name,14.5,700,off?'#9a9a9a':INK,'middle',name.includes('.')||/^[a-z]/.test(name))+T(x+w/2,y+40,off?'not running':(sc===0&&k==='R0'&&!st.uniq.R0?'PID 910 · no name yet':P.work===k?'⚙️ works…':u),12,P.work===k?700:400,off?'#a8a8a8':P.work===k?HL:MUTED,'middle',true);
+      if(false)b+=T(x+w/2,y+h+16,'⚙️ works…',12.5,700,HL);
+    }
+    q('layer').innerHTML=b;
+    const envs=P.env||[];
+    root.querySelectorAll('.db-env').forEach((g,k)=>{const e=envs[k];
+      g.style.transition=anim?'transform .55s ease, opacity .3s':'none';
+      if(!e){g.style.opacity='0';return}
+      const[x,y]=dbSpot(e[0],e[1]),C=DB_KC[e[2]];
+      g.style.opacity='1';g.style.transform=`translate(${x}px,${y}px)`;
+      g.querySelector('rect').setAttribute('fill',C[0]);g.querySelector('rect').setAttribute('stroke',C[1]);g.querySelector('path').setAttribute('stroke',C[1]);g.querySelector('text').textContent=C[2];});
+    q('x').innerHTML=P.x;
+    const m0=st.msg, m=m0&&Object.assign({},m0,m0.member?{interface:m0.member.slice(0,m0.member.lastIndexOf('.')),member:m0.member.slice(m0.member.lastIndexOf('.')+1)}:{}), ORDER=['type','serial','reply_serial','sender','destination','path','interface','member','error_name','signature','body'];
+    q('mh').textContent=m?'the message: '+m.type:'the message';
+    q('msg').innerHTML=m?ORDER.filter(f=>m[f]!=null).map(f=>`<tr class="${(P.fill||[]).includes(f)?'db-new':''}"><td>${f}</td><td><code>${esc(f==='body'&&m[f].length>90?m[f].slice(0,88)+'…':m[f])}</code></td></tr>`).join('')
+      +(m.destination||m.type==='method_call'?'':'<tr><td>destination</td><td><i>none: to everyone who listens</i></td></tr>')+(m.sender||(m.type!=='method_call')?'':'<tr><td>sender</td><td><i>filled in by the bus</i></td></tr>'):'<tr><td colspan="2"><i>no message yet</i></td></tr>';
+    q('tab').classList.toggle('db-rules',!!S.rules);
+    if(S.rules){q('th').textContent='the match rules (who listens)';
+      q('tab').innerHTML=st.rules.map(([u,r])=>`<tr class="${(P.hlRules||[]).includes(u)?'db-hl':''}${P.addRule&&P.addRule[0]===u?' db-new':''}"><td>${esc(u)}</td><td><code>${esc(r)}</code></td></tr>`).join('')}
+    else{q('th').textContent='the table of names, in the bus';
+      q('tab').innerHTML=st.names.map(([n,o])=>`<tr class="${P.hlName===n?'db-hl':''}${P.newName===n?' db-new':''}"><td>${esc(n)}</td><td><code>${esc(o)}</code></td></tr>`).join('')}
+    const L=[];if(S.cmd)L.push(`<span class="p">$</span> <span class="c">${esc(S.cmd)}</span>`);
+    st.log.slice(st.out?-1:-2).forEach(l=>L.push(`<span class="db-ml">‣ ${esc(l.replace(/org\.freedesktop\.(?=\w)/g,'').replace(/\s{2,}/g,' '))}</span>`));if(st.out)L.push(`<span class="o">${esc(st.out.split('\n')[0])}</span>`);
+    q('mon').innerHTML=L.join('\n')||'<span class="db-ml">‣ (busctl monitor: no message yet)</span>';
+    q('b').textContent=`step ${i+1} / ${S.steps.length}`;
+  }
+  const go=stepper(root,()=>DB_SC[sc].steps.length,k=>{const a=Math.abs(k-i)===1;i=k;draw(a)});
+  onSeg(root,'sc',v=>{sc=v;i=0;go(0)});
+  go(0);
+};
+
+/* ---------- Type=: when has the service started? (simple, exec, forking, oneshot, dbus, notify) ---------- */
+const TYS={
+ simple:{lab:['systemctl start','fork()','returns','exec()'],unit:'hello.service',prog:'/usr/local/bin/hello.sh',ex:'ExecStart=/usr/local/bin/hello.sh',extra:['ExecStart=','/usr/local/bin/hello.sh'],steps:[
+  {x:'<code>systemctl start hello</code> sends a D-Bus call to systemd: start the unit. It <b>waits</b> for the answer; <code>web.service</code> (<code>After=hello.service</code>) waits too.',a:'inactive',ctl:'wait',arr:'ask'},
+  {x:'systemd calls <code>fork()</code>: the child, PID 1779, is still a copy of systemd. <code>Type=simple</code>: that is <b>enough</b>, the unit is started now.',a:'active (running)',p:[[1779,'systemd (a copy)','fork']],arr:'fork',ctl:'ret',b:'start',hl:'a'},
+  {x:'<code>systemctl</code> returns, and <code>web.service</code> starts at the same time as the program; the child has not even called <code>exec</code> yet.',a:'active (running)',p:[[1779,'systemd (a copy)','fork']],ctl:'ret',b:'start',hl:'b'},
+  {x:'Now the child <b>execs</b> <code>hello.sh</code>. If the file did not exist, the start was already "done": the unit would fail a moment later (<code>203/EXEC</code>), and <code>systemctl start</code> never knew.',a:'active (running)',p:[[1779,'hello.sh','prog']],ctl:'ret',b:'start',hl:'p0'},
+ ]},
+ exec:{lab:['systemctl start','fork()','exec() ok','a bad path?'],unit:'hello.service',prog:'/usr/local/bin/hello.sh',extra:['Type=exec',''],steps:[
+  {x:'The same start, with <code>Type=exec</code>.',a:'inactive',ctl:'wait',arr:'ask'},
+  {x:'systemd forks: PID 1779, a copy of systemd. The unit is only <b>activating</b>: systemd waits for the <code>exec</code>.',a:'activating (start)',p:[[1779,'systemd (a copy)','fork']],arr:'fork',ctl:'wait',hl:'a'},
+  {x:'The child <b>execs</b> <code>hello.sh</code> successfully: now the unit is <b>started</b>; <code>systemctl</code> returns, <code>web.service</code> starts.',a:'active (running)',p:[[1779,'hello.sh','prog']],ctl:'ret',b:'start',hl:'a'},
+  {x:'The difference: a wrong <code>ExecStart=</code> path makes <code>systemctl start</code> itself fail, at once: <i>Job for hello.service failed</i>. Safer than <code>simple</code>, almost as fast.',a:'active (running)',p:[[1779,'hello.sh','prog']],ctl:'ret',b:'start'},
+ ]},
+ forking:{lab:['systemctl start','exec()','forks itself','parent exits'],unit:'chronyd.service',prog:'/usr/sbin/chronyd',extra:['PIDFile=','/run/chrony/chronyd.pid'],steps:[
+  {x:'The old way of writing a daemon (SysV init): the program puts <b>itself</b> in the background. <code>chronyd</code>\'s unit has <code>Type=forking</code>.',a:'inactive',ctl:'wait',arr:'ask'},
+  {x:'systemd forks and execs <code>/usr/sbin/chronyd</code>, PID 2001: <b>activating</b>.',a:'activating (start)',p:[[2001,'chronyd','prog']],arr:'fork',ctl:'wait',hl:'p0'},
+  {x:'<code>chronyd</code> prepares, then forks <b>itself</b>: the child, PID 2002, is the real daemon. It writes its PID to the <code>PIDFile=</code>.',a:'activating (start)',p:[[2001,'chronyd (parent)','prog'],[2002,'chronyd (the daemon)','prog']],arr:'self',pid:'2002',ctl:'wait',hl:'p1'},
+  {x:'The parent <b>exits</b> with code 0: for <code>Type=forking</code>, that is the signal "ready". systemd reads the PID file: the <b>Main PID</b> is 2002. Started: <code>systemctl</code> returns, <code>web.service</code> starts.',a:'active (running)',p:[[2001,'chronyd (parent): exit 0','gone'],[2002,'chronyd (the daemon)','prog']],pid:'2002',ctl:'ret',b:'start',hl:'a'},
+ ]},
+ oneshot:{lab:['systemctl start','exec(), works','job exits','RemainAfterExit'],unit:'fstrim.service',prog:'/usr/sbin/fstrim',extra:['RemainAfterExit=','no'],steps:[
+  {x:'A job that runs and ends: <code>fstrim.service</code> has <code>Type=oneshot</code>.',a:'inactive',ctl:'wait',arr:'ask'},
+  {x:'systemd forks and execs <code>fstrim</code>: <b>activating (start)</b>, for as long as the job runs. <code>systemctl</code> and <code>web.service</code> keep waiting.',a:'activating (start)',p:[[2101,'fstrim','work']],arr:'fork',ctl:'wait',hl:'p0'},
+  {x:'The program <b>exits</b> (code 0): the job is done. That is the moment "started": <code>web.service</code> starts now, <code>systemctl</code> returns.',a:'inactive (dead)',p:[[2101,'fstrim: exit 0','gone']],ctl:'ret',b:'start',hl:'a'},
+  {x:'With <code>RemainAfterExit=yes</code> the unit stays <b>active (exited)</b> after the job, as <code>nftables.service</code> (its rules stay in the kernel) and <code>systemd-user-sessions.service</code>.',a:'active (exited)',p:[[2101,'nft -f …: exit 0','gone']],ctl:'ret',b:'start',rae:1,hl:'a'},
+ ]},
+ dbus:{lab:['systemctl start','exec()','RequestName','name on bus'],unit:'NetworkManager.service',prog:'/usr/bin/NetworkManager',extra:['BusName=','org.freedesktop.NetworkManager'],steps:[
+  {x:'NetworkManager has <code>Type=dbus</code> and <code>BusName=org.freedesktop.NetworkManager</code>.',a:'inactive',ctl:'wait',arr:'ask'},
+  {x:'systemd forks and execs <code>NetworkManager</code>, PID 910: <b>activating</b>. A running process is not enough: its tools cannot reach it yet.',a:'activating (start)',p:[[910,'NetworkManager','prog']],arr:'fork',ctl:'wait',hl:'p0',bus:'–'},
+  {x:'NetworkManager connects to the system bus and asks for its name (<code>RequestName</code>).',a:'activating (start)',p:[[910,'NetworkManager','work']],arr:'extra',ctl:'wait',bus:'–',hl:'x'},
+  {x:'The bus gives it the name and announces it (<code>NameOwnerChanged</code>); systemd listens. The name of <code>BusName=</code> is there: <b>started</b>. Now <code>nmcli</code> can reach it.',a:'active (running)',p:[[910,'NetworkManager','prog']],ctl:'ret',b:'start',bus:':1.12',hl:'a'},
+ ]},
+ notify:{lab:['systemctl start','exec()','prepares','READY=1'],unit:'sshd.service',prog:'/usr/sbin/sshd',extra:['NOTIFY_SOCKET=','/run/systemd/notify'],steps:[
+  {x:'<code>sshd.service</code> has <code>Type=notify</code>: the service itself will <b>say</b> when it is ready.',a:'inactive',ctl:'wait',arr:'ask'},
+  {x:'systemd forks and execs <code>sshd</code>, PID 1015, with the variable <code>NOTIFY_SOCKET</code>: where to send the news. <b>activating</b>.',a:'activating (start)',p:[[1015,'sshd -D','prog']],arr:'fork',ctl:'wait',hl:'p0'},
+  {x:'<code>sshd</code> reads its configuration and its keys, and opens port 22. Still <b>activating</b>: only the program knows when it is really ready.',a:'activating (start)',p:[[1015,'sshd -D','work']],ctl:'wait'},
+  {x:'It sends <code>READY=1</code> to the socket (<code>sd_notify()</code>): <b>started</b>. A <code>web.service</code> with <code>After=sshd.service</code> knows port 22 is open. <code>systemd-journald</code> works the same way.',a:'active (running)',p:[[1015,'sshd -D','prog']],arr:'extra',ctl:'ret',b:'start',ready:1,hl:'a'},
+ ]},
+};
+W.types=root=>{
+  const keys=Object.keys(TYS);let t=0;
+  root.innerHTML=`<div class="wd"><div class="wd-h"><div><h3>Type=: when is the service started?</h3><p><code>web.service</code> has <code>After=</code> the service: it <b>waits for it</b>, and starts only when systemd says the service is <b>started</b>. Each <code>Type=</code> decides when that is.</p></div><span class="badge" data-r="b"></span></div>
+  <div class="ctrls ps-c">${segHTML('t',keys.map(k=>'Type='+k),0)}${NAV()}</div>
+  <div class="ps-x" data-r="x"></div><div class="ty-b"><div data-r="pic"></div><div class="ty-side"><div class="sc-h" data-r="fh"></div><pre class="cf-b ty-code" data-r="code"></pre><div class="sc-h ty-h2">web.service (part)</div><pre class="cf-b ty-code" data-r="code2"></pre><p class="sc-n ty-n">No <code>Type=</code> in web: what makes it wait is its own <code>After=</code>.</p></div></div></div>`;
+  const q=Q(root);
+  const UC={inactive:['#f6f6f6','#a0a0a0'],activating:['#fff3bf','#f08c00'],active:GREEN,failed:['#f8cecc','#b85450']};
+  function draw(i){
+    const k=keys[t], D=TYS[k], P=D.steps[i], hl=P.hl||'';
+    const name=D.unit.replace(/\.service$/,'');
+    let b=R(10,12,160,54,['#fff3e0',HL],8,2)+T(90,36,'systemd',15,800,NAVY,'middle',true)+T(90,55,'PID 1',12,400,MUTED);
+    b+=R(10,170,160,54,['#bac8d3','#23445d'],8,P.arr==='ask'?2.8:1.6)+T(90,192,'systemctl start',13,700,INK,'middle',true)+T(90,210,name,12.5,600,INK,'middle',true);
+    b+=T(90,240,P.ctl==='ret'?'✓ returns, exit code 0':'⏳ waits for the answer',12.5,700,P.ctl==='ret'?OKC:'#b35900');
+    if(P.arr==='ask')b+=A([[90,168],[90,70]],'hl',2.6)+T(98,128,'D-Bus call',12,700,HL,'start');
+    if(P.ctl==='ret'&&P.arr!=='ask')b+=A([[70,70],[70,166]],'green',2.2,true)+T(78,128,'"started"',12,700,OKC,'start');
+    (P.p||[]).forEach(([pid,lab,kind],j)=>{const y=12+j*84,c=kind==='gone'?['#fdecea','#d9a5a0']:kind==='work'?ORANGE:kind==='fork'?['#eef1f3','#9aa9ae']:GREEN;
+      b+=R(214,y,250,56,c,8,hl==='p'+j?3:1.7,kind==='gone'||kind==='fork')+T(339,y+24,lab,14,700,kind==='gone'?'#9a6b66':INK,'middle',true)+T(339,y+44,'PID '+pid+(kind==='work'?' · works…':kind==='gone'?' · ended':kind==='fork'?' · no exec yet':''),12,kind==='work'?700:400,kind==='work'?HL:MUTED,'middle',true)});
+    if(P.arr==='fork')b+=A([[172,39],[210,39]],'hl',2.6)+T(191,30,'fork',11.5,700,HL);
+    if(P.arr==='self')b+=A([[339,70],[339,94]],'hl',2.6)+T(346,87,'fork',11.5,700,HL,'start');
+    /* the unit */
+    const st=P.a, uc=UC[st.split(' ')[0]]||UC.inactive;
+    b+=R(486,12,172,64,uc,8,hl==='a'?3.2:1.7)+T(572,35,D.unit,D.unit.length>16?12:12.5,700,INK,'middle',true)+T(572,56,st,13,700,st.startsWith('active')?OKC:st.startsWith('activating')?'#b35900':MUTED,'middle',true);
+    /* the clue systemd waits for, under the processes */
+    const ex=D.extra, xs=k==='dbus'?['its BusName= on the bus','owner: '+(P.bus||'nobody yet')]:k==='notify'?['the socket /run/systemd/notify',P.ready?'READY=1 ✓':'(nothing yet)']:k==='forking'?['PIDFile=/run/chrony/chronyd.pid',P.pid?'2002':'(no file yet)']:k==='oneshot'?['the job ends',P.a==='activating (start)'?'not yet: still working':'done: exit 0']:k==='exec'?['Type=exec','a successful exec()']:['Type=simple','nothing more than fork()'];
+    const xon=hl==='x'||P.arr==='extra'||(k==='dbus'&&P.bus===':1.12')||(k==='notify'&&P.ready)||(k==='forking'&&P.pid)||(P.ctl==='ret'&&(k==='simple'||k==='exec'||k==='oneshot'));
+    b+=T(214,176,'what systemd waits for',11.5,800,NAVY,'start');
+    b+=R(214,182,250,50,xon?ORANGE:['#f8f8f8','#c3c3c3'],8,xon?2.4:1.3)+T(339,202,xs[0],11.5,600,INK,'middle',true)+T(339,222,xs[1],12.5,700,xon?HL:MUTED,'middle',true);
+    if(P.arr==='extra')b+=A([[339,(P.p||[]).length>1?152:70],[339,178]],'hl',2.4);
+    /* web.service waits for the unit: After= */
+    const go=P.b==='start';
+    b+=A([[572,128],[572,82]],go?'green':'hl',go?2.6:2.2,!go)+pill(572,106,go?'its wait is over':'waits for ↑',go?OKC:HL,11.5);
+    b+=R(486,132,172,96,go?GREEN:['#f6f6f6','#a0a0a0'],8,hl==='b'?3:1.8,!go)+T(572,152,'web.service',13,700,go?INK:'#7d7d7d','middle',true)
+      +`<rect x="494" y="160" width="156" height="22" rx="4" fill="#fff" stroke="${go?OKC:HL}"/>`+T(572,176,'After='+D.unit,D.unit.length>16?10:11,700,go?OKC:HL,'middle',true)
+      +(go?T(572,202,'▶ starts now:',12,700,OKC)+T(572,219,name+' started',11,600,OKC,'middle',true)
+          :T(572,202,'⏳ waits for',12,700,'#b35900')+T(572,219,name,11.5,700,'#b35900','middle',true));
+    /* the timeline: one column per step */
+    const n=D.steps.length, X0=150, X1=650, cw=(X1-X0)/n, Y=272;
+    b+=`<line x1="0" y1="${Y-14}" x2="660" y2="${Y-14}" stroke="#dfe6e8"/>`;
+    b+=T(0,Y+20,D.unit,D.unit.length>16?10:11.5,700,INK,'start',true)+T(0,Y+48,'web.service',11.5,700,INK,'start',true)+T(0,Y+61,'After='+name,10,600,HL,'start',true);
+    const short=x=>x==='inactive'?'inactive':x.startsWith('activating')?'activating':x==='active (running)'?'running':x==='active (exited)'?'exited':x==='inactive (dead)'?'dead (done)':x;
+    let startedAt=D.steps.findIndex(z=>z.b==='start');
+    D.steps.forEach((z,j)=>{const x=X0+j*cw, fut=j>i;
+      b+=T(x+cw/2,Y,(D.lab||[])[j]||'step '+(j+1),11,j===i?800:500,fut?'#b0b0b0':j===i?HL:MUTED);
+      if(fut){b+=R(x+2,Y+6,cw-4,22,['#fff','#e2e2e2'],4,1,true)+R(x+2,Y+38,cw-4,22,['#fff','#e2e2e2'],4,1,true);return}
+      const sa=z.a, ca=UC[sa.split(' ')[0]]||UC.inactive, cA=sa==='inactive (dead)'?['#eef6ee','#82b366']:ca;
+      b+=R(x+2,Y+6,cw-4,22,cA,4,j===i?2.2:1.2)+T(x+cw/2,Y+21,short(sa),11,600,INK);
+      const w=z.b==='start';
+      b+=R(x+2,Y+38,cw-4,22,w?GREEN:['#f6f6f6','#a0a0a0'],4,j===i?2.2:1.2,!w)+T(x+cw/2,Y+53,w?(j===startedAt?'starts':'running'):'waits ⏳',11,600,w?INK:'#b35900');
+    });
+    if(startedAt>=0&&startedAt<=i){const x=X0+startedAt*cw;b+=`<line x1="${x}" y1="${Y-10}" x2="${x}" y2="${Y+66}" stroke="${OKC}" stroke-width="2.4" stroke-dasharray="5 4"/>`+T(x-4,Y+80,'✅ '+name+' started: web may start',11.5,700,OKC,'end')}
+    q('pic').innerHTML=`<svg class="f3 ty-svg" viewBox="0 0 662 ${Y+86}" role="img" aria-label="${esc(D.unit)}: Type=${k}">${b}</svg>`;
+    q('x').innerHTML=P.x;
+    q('fh').textContent=D.unit+' (part)';
+    const lines=['[Service]','Type='+k];if(k==='dbus')lines.push('BusName=org.freedesktop.NetworkManager');if(k==='forking')lines.push('PIDFile=/run/chrony/chronyd.pid');
+    lines.push('ExecStart='+D.prog+(k==='notify'?' -D':k==='simple'||k==='exec'?'':k==='dbus'?' --no-daemon':k==='oneshot'?' --listed-in /etc/fstab':''));if(k==='oneshot')lines.push('RemainAfterExit='+(P.rae?'yes':'no'));
+    q('code').innerHTML=lines.map(l=>{const m=/^(\w+)(=)(.*)$/.exec(l);const h=m?`<span class="hl-v">${m[1]}</span>=${esc(m[3])}`:`<span class="hl-t">${esc(l)}</span>`;return /^Type=|^BusName|^PIDFile|^RemainAfterExit/.test(l)?`<span class="cur">${h}</span>`:h}).join('\n');
+    q('code2').innerHTML=`<span class="hl-t">[Unit]</span>\n<span class="cur"><span class="hl-v">After</span>=${esc(D.unit)}</span>\n<span class="hl-v">Wants</span>=${esc(D.unit)}`;
+    q('b').textContent=`Type=${k} · step ${i+1} / ${D.steps.length}`;
+  }
+  const go=stepper(root,()=>TYS[keys[t]].steps.length,draw);
+  onSeg(root,'t',v=>{t=v;go(0)});
+  go(0);
+};
+
 /* ======================================================================== the Fedora lab VM: a small systemd */
 if(typeof ISOSH!=='undefined'){
 const S=ISOSH, SH=S.Shell.prototype, HOST='iso';
@@ -1092,7 +1323,31 @@ SH.c_curl=function(args){
 /* ---------- the D-Bus: busctl list, hostnamectl (starts its service) ---------- */
 SH.c_busctl=function(args){
   SD(this);tick(this,1);
-  if(args[0]&&args[0]!=='list')return{note:'iso-demo: this busctl only knows: busctl list'};
+  if(args[0]==='monitor'){
+    if(!this.asRoot){this.what='Watching every message of the system bus needs <b>root</b>.';return{err:'Failed to become monitor: Permission denied\n(iso-demo: sudo busctl monitor)',code:1}}
+    const t=lt(this.sd.t).replace(' EET','.120144 EET');
+    this.what='Every message that passes through the bus: a <b>call</b> of NetworkManager to the bus, its <b>reply</b>, a <b>signal</b>. The header is the address, <code>MESSAGE</code> is the body.';
+    return{out:`Monitoring bus message stream.
+‣ Type=method_call  Endian=l  Flags=0  Version=1 Cookie=211  Timestamp="${t}"
+  Sender=:1.12  Destination=org.freedesktop.DBus  Path=/org/freedesktop/DBus  Interface=org.freedesktop.DBus  Member=GetConnectionUnixUser
+  UniqueName=:1.12
+  MESSAGE "s" {
+          STRING ":1.57";
+  };
+
+‣ Type=method_return  Endian=l  Flags=1  Version=1 Cookie=-1  ReplyCookie=211  Timestamp="${t}"
+  Sender=org.freedesktop.DBus  Destination=:1.12
+  MESSAGE "u" {
+          UINT32 1000;
+  };
+
+‣ Type=signal  Endian=l  Flags=1  Version=1 Cookie=1123  Timestamp="${t}"
+  Sender=:1.12  Path=/org/freedesktop/NetworkManager  Interface=org.freedesktop.NetworkManager  Member=StateChanged
+  UniqueName=:1.12
+  MESSAGE "u" {
+          UINT32 70;
+  };`,note:'(iso-demo: a real busctl monitor waits for more messages, until Ctrl+C)'}}
+  if(args[0]&&args[0]!=='list')return{note:'iso-demo: this busctl only knows: busctl list, sudo busctl monitor'};
   const row=(name,unit,act)=>{const r=RT(this,unit), pid=act&&r.st!=='active'?null:r.pid||(unit==='init.scope'?1:null), p=PROG[unit]||{};
     return[name,pid?String(pid):'-',pid?(unit==='init.scope'?'systemd':(p.comm||nameOf(unit)).slice(0,15)):'-',pid?(p.user||'root'):'-',pid?unit:'-',pid?'':'(activatable)']};
   const R=[row('org.fedoraproject.FirewallD1','firewalld.service'),row('org.freedesktop.DBus','dbus-broker.service'),row('org.freedesktop.NetworkManager','NetworkManager.service'),
@@ -1231,7 +1486,7 @@ SH.c_chmod=function(args){
 Object.assign(S.MAN,{
   ip:['ip - show / manipulate routing, network devices, interfaces','ip [ -br ] [ -4 ] { link | address | route } [ show ] [ dev IFNAME ]\nip address { add | del } ADDRESS/PREFIX dev IFNAME\nip address flush dev IFNAME\nip link set IFNAME { up | down }\nip route { add | del } default via GATEWAY','Changes only the kernel: temporary, lost at reboot.',8],
   nmcli:['nmcli - command-line tool for controlling NetworkManager','nmcli device status\nnmcli connection show [NAME]\nnmcli connection modify NAME ipv4.method auto|manual ipv4.addresses A/P ipv4.gateway G ipv4.dns D\nnmcli connection up | down NAME\nnmcli connection reload','Sends D-Bus messages to the NetworkManager service, which saves the connections.'],
-  busctl:['busctl - introspect the bus','busctl list','list: the names on the system bus, who has each one, and the names that start a service (activatable)'],
+  busctl:['busctl - introspect the bus','busctl list\nbusctl monitor','list: the names on the system bus, who has each one, and the names that start a service (activatable)\nmonitor: every message, as it passes (needs root)'],
   hostnamectl:['hostnamectl - control the system hostname','hostnamectl [status]','Asks systemd-hostnamed, on the D-Bus.'],
   dnf:['dnf - package manager (Fedora)','dnf install PACKAGE','Installs a package (in this demo: httpd); needs root.',8],
   curl:['curl - transfer a URL','curl [-I] URL','-I  only the headers. Here: curl localhost asks httpd for its page.'],
@@ -1316,6 +1571,7 @@ MS['sd-dbus']=[
   {t:'Check that the message started <code>systemd-hostnamed</code>.',h:'systemctl status systemd-hostnamed (or busctl list)',ok:(sh,c,o)=>/status\s+systemd-hostnamed|^busctl/.test(c)&&st(sh,'systemd-hostnamed.service')==='active'&&/active \(running\)|hostname1\s+\d+/.test(o)},
   {t:'Find the bus name in the unit file of NetworkManager.',h:'systemctl cat NetworkManager | grep Bus',ok:(sh,c,o)=>/BusName=org\.freedesktop\.NetworkManager/.test(o)&&!/Description/.test(o)},
   {t:'Find the socket of the system bus.',h:'ls -l /run/dbus',ok:(sh,c,o)=>/system_bus_socket/.test(o)},
+  {t:'Watch the messages as they pass through the bus.',h:'sudo busctl monitor',ok:(sh,c,o)=>/Type=method_call/.test(o)},
 ];
 MS['sd-units']=[
   {t:'List the targets that are active.',h:'systemctl list-units --type=target',ok:(sh,c,o)=>/--type=target|-t\s+target/.test(c)&&/multi-user\.target/.test(o)},

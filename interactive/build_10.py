@@ -638,6 +638,14 @@ page("calls", "Calls and signals", "Two kinds of messages", J(
     ul("a **call**: one program asks one service, and waits for the reply",
        "a **signal**: a service announces news, every program that listens gets it"),
 ))
+page("travel", "Inside the bus: a message, step by step", "How messages are passed", J(
+    p("Every program on the bus has a **socket** to the bus program (`dbus-broker`); a message goes to the bus, the bus finds the receiver and passes it on. A message is a header (who sends it, to whom, which object and method) and a body (the arguments)."),
+    w("dbus"),
+    table(["Message type", "Has", "Answered by"], [("`method_call`", "a destination, a path, an interface and a method", "a `method_return`, or an `error`"),
+                                                   ("`method_return`, `error`", "`reply_serial`: the number of the call it answers", "–"),
+                                                   ("`signal`", "no destination: every program with a matching rule gets a copy", "nobody")]),
+    p("On the lab VM, `busctl list` shows the names and `sudo busctl monitor` every message, as they pass (the practice page of this chapter)."),
+))
 page("sd", "The system bus and systemd", "D-Bus and systemd", J(
     fig(dbsd_svg()),
     ul("`systemctl` only sends a D-Bus call: on the system bus, or as root on systemd's own socket `/run/systemd/private`",
@@ -648,7 +656,7 @@ page("sd", "The system bus and systemd", "D-Bus and systemd", J(
 ))
 page("practice", "Try it: the system bus", "D-Bus", J(
     cheat([("`busctl list`", "the names on the system bus; `(activatable)`: the first message starts its service"), ("`hostnamectl`", "the CLI of `systemd-hostnamed`"),
-           ("`systemctl cat NetworkManager | grep Bus`", "`Type=dbus`, `BusName=`: systemd waits for the name"), ("`ls -l /run/dbus`", "the socket of the system bus")]),
+           ("`systemctl cat NetworkManager | grep Bus`", "`Type=dbus`, `BusName=`: systemd waits for the name"), ("`ls -l /run/dbus`", "the socket of the system bus"), ("`sudo busctl monitor`", "every message, as it passes")]),
     term("sd-dbus", "The lab VM: the system bus", "The Fedora lab VM, simulated: `busctl list`, `hostnamectl`, `systemctl` work; `reset` starts again.", cmds=("busctl list",)),
 ))
 
@@ -788,10 +796,9 @@ page("service", "`.service`: a program", "Active while its process runs", J(
 ))
 page("type", "When has a service started?", "`Type=`", J(
     p("`Type=` tells systemd when the service has **started**: the units that wait for it (`After=`) may go only then. Before, `systemctl status` says `activating (start)`."),
-    fig(type_svg()),
-    ul("`oneshot`: a job that ends; then `inactive`, or `active (exited)` with `RemainAfterExit=yes`",
-       "`dbus`: systemd watches the bus until the name of `BusName=` appears",
-       "other types: `exec`, `forking` (the old daemons that fork themselves into the background), `idle`"),
+    fig(type_svg(), "The ✅: the moment systemd considers the service started"),
+    w("types"),
+    p("Which one? A new program: `simple` or `exec`; a program that can tell when it is ready: `notify` (or `dbus`, if it offers its work on the bus); a job that ends: `oneshot`; an old daemon that forks itself: `forking`. One more, `idle`, is `simple` that waits until the other jobs of the boot are done."),
 ))
 page("socket", "`.socket`: start on demand", "Socket activation", J(
     scene("A socket starts its service", "Printing with `cups`: the service starts at the first connection.", [("cups", SOCKET_STEPS)], layout="stack"),
@@ -1909,6 +1916,32 @@ pre.sh .sv-st{color:#004d65;font-weight:700}
 pre.code.dp-code{margin:0;padding:10px 12px;border:1px solid #c9d6db;border-radius:8px;background:#fff;font:14px/1.6 'SF Mono',Menlo,monospace}
 .dp-svg{display:block;width:100%;height:auto;max-height:280px}
 
+/* ---- D-Bus: a message through the bus ---- */
+.db-b{display:grid;grid-template-columns:minmax(0,1fr)}
+.db-b>div{padding:8px 18px;min-width:0}
+.db-side{border-top:1px solid var(--line);background:#fbfcfd}
+@container (min-width:840px){.db-b{grid-template-columns:minmax(0,1fr) 320px}.db-side{border-top:0;border-left:1px solid var(--line)}}
+.db-svg{display:block;width:100%;height:auto;max-height:min(250px,calc(100vh - 420px))}
+.db-env rect{stroke-width:2}.db-env path{stroke-width:1.6}.db-env text{font:800 10.5px system-ui,sans-serif;fill:#1f2d33}
+pre.sh.db-mon{margin:0;font-size:11px;white-space:pre-wrap;overflow-wrap:anywhere;min-height:64px;padding:6px 8px}
+.db-row{display:grid;grid-template-columns:minmax(0,1fr);gap:6px 16px;margin-top:4px}
+@container (min-width:640px){.db-row{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}}
+pre.sh .db-ml{color:#9673a6}
+table.nl-t.db-msg td:first-child,table.nl-t.db-tab td:first-child{font:600 11.5px 'SF Mono',Menlo,monospace;color:#004d65;white-space:nowrap}
+table.nl-t.db-msg code,table.nl-t.db-tab code{font-size:11px;overflow-wrap:anywhere;white-space:normal;padding:0 2px}
+table.nl-t.db-tab td:first-child{font-size:11px}table.nl-t.db-tab:not(.db-rules) td+td{white-space:nowrap}table.nl-t.db-rules td:first-child{width:1%}
+table.nl-t.db-msg td,table.nl-t.db-tab td{padding:1px 5px;line-height:1.35}
+.db-side .sc-h+table{margin-bottom:4px}
+tr.db-hl td{background:#ffe6cc}tr.db-new td{background:#fff3e0;font-weight:700}
+/* ---- Type= ---- */
+.ty-b{display:grid;grid-template-columns:minmax(0,1fr)}
+.ty-b>div{padding:8px 18px;min-width:0}
+.ty-side{border-top:1px solid var(--line);background:#fbfcfd}
+@container (min-width:860px){.ty-b{grid-template-columns:minmax(0,1fr) 270px}.ty-side{border-top:0;border-left:1px solid var(--line)}}
+.ty-svg{display:block;width:100%;height:auto;max-height:min(350px,calc(100vh - 330px))}
+pre.cf-b.ty-code{border:1px solid #c9d6db;border-radius:8px;background:#fff;font-size:12.5px;padding:8px 10px}
+.ty-h2{margin-top:10px}.ty-n{font-size:13px}
+.wd [data-seg=t] button{font-family:'SF Mono',Menlo,monospace;font-size:12.5px;padding:5px 8px}
 /* ---- the lab VM terminals: the terminal takes the whole width, the panel goes under it ---- */
 .wd .wd-b.sb.ext{grid-template-columns:minmax(0,1fr)!important}
 .wd .wd-b.sb.ext>div+div{border-left:0!important;border-top:1px solid var(--line)!important}
