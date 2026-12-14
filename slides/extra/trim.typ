@@ -1,5 +1,5 @@
 #import "/src/slides.typ": *
-#import "/src/08_hardware_components/common.typ": *
+#import "/src/11_hardware_components/common.typ": *
 
 // Cut from lecture 09 (Memory and Storage), kept for later.
 // TRIM: why an SSD needs to know which blocks are free.

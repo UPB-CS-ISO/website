@@ -1,7 +1,7 @@
 #import "/src/slides.typ": *
 #import "common.typ": *
 
-#show: uso_slides.with(title: "8. Hardware Components")
+#show: uso_slides.with(title: "11. Hardware Components")
 
 #slide[
   == Bibliography
