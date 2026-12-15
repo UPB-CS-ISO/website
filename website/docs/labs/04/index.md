@@ -2,10 +2,10 @@
 
 In the third lab you learned to redirect what a command reads and writes, and to inspect the processes of the system.
 In this lab you will look closer at the **shell** and at the **terminal** it runs in. You will run commands in the
-**background**, stop them and bring them back, and send them **signals**. You will set **variables** and see which of
-them reach the commands you start. At the end you will find out exactly what the shell does with a line of text before
-a command starts: how it splits it into **words**, what the **quotes** and the **globs** do, and how it finds the
-**program** to run.
+**background**, stop them and bring them back, send them **signals** and change their **priority**. You will set
+**variables** and see which of them reach the commands you start. At the end you will find out exactly what the shell
+does with a line of text before a command starts: how it splits it into **words**, what the **quotes** and the
+**globs** do, and how it finds the **program** to run.
 
 The most important idea of this lab is that the command never sees what you type. The shell reads the line, replaces
 the variables and the globs, removes the quotes, sets up the redirects, finds the program and only then starts it, with
@@ -14,10 +14,11 @@ a list of words as its parameters.
 ## Objectives
 
 - Understand what a **terminal**, a **pseudo terminal** and a **shell** are, and use the **virtual terminals**
-- Send **signals** to processes with `kill` command and with the keyboard, and **handle** a signal with `trap`
+- Send **signals** to processes with the `kill` command and with the keyboard, and **handle** a signal with `trap`
 - Run commands in the **background** and manage them as **jobs** with `&`, `jobs`, `fg`, `bg` and `kill %N`
 - See how the processes of a terminal are grouped in **process groups** and **sessions**, and keep a command running
   after the terminal closes with `nohup`
+- Change the **priority** of a process with `nice` and `renice`, and see it with `ps` and `top`
 - Use **shell variables** and **environment variables**, with `export`, `unset`, `printenv` and `env`, and the special
   parameters `$?`, `$$` and `$!`
 - Split a command line into its **parts**: the assignments, the command, its parameters and the redirects
@@ -38,7 +39,8 @@ a list of words as its parameters.
    - Chapter 11 - _Introduction to Shell Scripts_, section 11.2
 3. The lecture slides: [04. Command Line Interface](/docs/lectures/04)
 4. The manual pages: `man bash` (search for `QUOTING`, `EXPANSION`, `Pathname Expansion`, `JOB CONTROL`, `SIGNALS` and
-   `Shell Variables`), `man 7 signal`, `man kill`, `man nohup`, `man env`, `man printenv`, `man tty` and `man ps`
+   `Shell Variables`), `man 7 signal`, `man kill`, `man nohup`, `man nice`, `man renice`, `man taskset`, `man top`,
+   `man env`, `man printenv`, `man tty` and `man ps`
 
 ## Terminals
 
@@ -46,7 +48,7 @@ In the past, a computer was shared by many users. Each of them had a **terminal*
 printer), without a processor, connected to the computer by a cable. These terminals were _TeleTypes_, and Linux still
 calls a terminal a **TTY**.
 
-![One mainframe, many terminals](./mainframe-terminals.png)
+![One mainframe, many terminals](./images/mainframe-terminals.svg)
 
 The terminals only sent the keys to the computer and printed what it sent back: all the programs ran on the
 mainframe.
@@ -66,12 +68,12 @@ A computer today has one screen and one keyboard, but the kernel makes them look
 **virtual terminals**. Each one works like one of the old terminals, with its own login and its own programs, but
 only one of them is on the screen at a time.
 
-![Virtual terminals](./virtual-teletype-shell.png)
+![Virtual terminals](./images/virtual-terminals.svg)
 
-The kernel shows only one of them at a time. On `/dev/tty1` in the image above, `agetty` printed the login prompt, and
-after the login the shell of `alice`, `bash`, uses the same terminal. The graphical interface runs in one of the
-virtual terminals too, usually the first or the second one. Before you leave it, find out which one, so you know how to come back.
-Run this in a terminal in Sway:
+The kernel shows only one of them at a time. On `/dev/tty3` in the image above, `agetty` printed the login prompt, and
+after the login the shell of `student`, `bash`, uses the same terminal. The graphical interface runs in one of the
+virtual terminals too, usually the first or the second one. Before you leave it, find out which one, so you know how
+to come back. Run this in a terminal in Sway:
 
 ```shell-session
 [student@fedora ~]$ loginctl show-session $XDG_SESSION_ID -p VTNr
@@ -81,10 +83,10 @@ VTNr=2
 `loginctl` asks `systemd` about your login session: here, Sway runs in the second virtual terminal, `/dev/tty2`.
 <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F&lt;n&gt;</kbd> switches to the virtual terminal `n`:
 
-| Keys                                                           | Goes to                                                                    |
-| -------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F3</kbd> ... <kbd>F6</kbd> | a text mode terminal, `/dev/tty3` ... `/dev/tty6`                          |
-| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F2</kbd>                   | back to Sway, if `VTNr` is `2` (<kbd>F1</kbd> if it is `1`)                |
+| Keys                                                           | Goes to                                                     |
+| -------------------------------------------------------------- | ----------------------------------------------------------- |
+| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F3</kbd> ... <kbd>F6</kbd> | a text mode terminal, `/dev/tty3` ... `/dev/tty6`           |
+| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F2</kbd>                   | back to Sway, if `VTNr` is `2` (<kbd>F1</kbd> if it is `1`) |
 
 In a text mode terminal, a program called `agetty` waits for a user. Log in with your user and password: `login` checks
 them and starts your shell, `bash`.
@@ -125,13 +127,13 @@ draws on the screen through the _framebuffer_ of the kernel. In it, a terminal i
 **terminal emulator**: `foot`, `kitty`, `ptyxis`, `alacritty`, `ghostty`, ... Each window of a terminal emulator asks
 the kernel for a **pseudo terminal**: it opens `/dev/ptmx`, and the kernel creates a new `/dev/pts/<n>`.
 
-![The graphical interface and the pseudo terminals](./terminal-emulator.png)
+![The graphical interface and the pseudo terminals](./images/terminal-emulator.svg)
 
 A pseudo terminal has two ends. The terminal emulator keeps one end, the **master**, and reads and writes it like
 a file. The other end, the **slave**, is the file `/dev/pts/<n>`: it behaves exactly like a real terminal. When the
 emulator starts the shell, it redirects `/dev/pts/<n>` as the `0`, `1` and `2` of the shell.
 
-![A pseudo terminal](./pseudo-terminal.png)
+![A pseudo terminal](./images/pseudo-terminal.svg)
 
 The keys you press are written by the emulator into the master, and the shell reads them from the slave. What the shell
 writes into the slave comes out of the master, and the emulator draws it in its window. The shell does not know that
@@ -167,20 +169,13 @@ A **signal** is a short message that the operating system sends to a process: a 
 with `SIG`. When a signal arrives, the process stops what it is doing and runs the **default action** of the signal,
 or, if it has one, its own **signal handler**, and then continues.
 
-| Default action | What happens to the process                                              |
-| -------------- | ------------------------------------------------------------------------ |
-| _Term_    | it ends                                                                  |
-| _Core_    | it ends and leaves a copy of its memory (a _core dump_), for debugging   |
-| _Stop_         | it is paused, until it receives `SIGCONT`                                |
-| _Cont_     | it continues, if it was stopped; otherwise nothing happens                                         |
-| _Ign_       | nothing, the signal is thrown away                                                                  |
-
-:::info
-
-On Fedora, the core dumps do not appear as files in the current directory: `systemd-coredump` keeps them.
-`coredumpctl list` shows them, the newest last.
-
-:::
+| Default action | What happens to the process                                            |
+| -------------- | ---------------------------------------------------------------------- |
+| _Term_         | it ends                                                                |
+| _Core_         | it ends and leaves a copy of its memory (a _core dump_), for debugging |
+| _Stop_         | it is paused, until it receives `SIGCONT`                              |
+| _Cont_         | it continues, if it was stopped; otherwise nothing happens             |
+| _Ign_          | nothing, the signal is thrown away                                     |
 
 :::info
 
@@ -191,17 +186,17 @@ On Fedora, the core dumps do not appear as files in the current directory: `syst
 
 The signals you will use most often:
 
-| Number | Signal    | Default action | Sent when                                                                    | Can be handled? |
-| ------ | --------- | -------------- | ---------------------------------------------------------------------------- | --------------- |
-| `1`    | `SIGHUP`  | Term      | the terminal closed (_hang up_)                                              | yes             |
-| `2`    | `SIGINT`  | Term      | you pressed <kbd>Ctrl</kbd>+<kbd>C</kbd> (_interrupt_)                       | yes             |
-| `3`    | `SIGQUIT` | Core      | you pressed <kbd>Ctrl</kbd>+<kbd>\\</kbd>                                     | yes             |
-| `9`    | `SIGKILL` | Term      | someone wants the process to end **now**                                     | **no**          |
-| `15`   | `SIGTERM` | Term      | someone asks the process to end; the default of `kill`                       | yes             |
-| `18`   | `SIGCONT` | Cont       | `fg` or `bg` continues a stopped job                                         | yes, but it continues anyway             |
-| `19`   | `SIGSTOP` | Stop           | someone wants the process to stop **now**                                    | **no**          |
-| `20`   | `SIGTSTP` | Stop           | you pressed <kbd>Ctrl</kbd>+<kbd>Z</kbd>                                      | yes             |
-| `21`   | `SIGTTIN` | Stop           | a background process tried to read from the terminal                         | yes             |
+| Number | Signal    | Default action | Sent when                                              | Can be handled?              |
+| ------ | --------- | -------------- | ------------------------------------------------------ | ---------------------------- |
+| `1`    | `SIGHUP`  | Term           | the terminal closed (_hang up_)                        | yes                          |
+| `2`    | `SIGINT`  | Term           | you pressed <kbd>Ctrl</kbd>+<kbd>C</kbd> (_interrupt_) | yes                          |
+| `3`    | `SIGQUIT` | Core           | you pressed <kbd>Ctrl</kbd>+<kbd>\\</kbd>              | yes                          |
+| `9`    | `SIGKILL` | Term           | someone wants the process to end **now**               | **no**                       |
+| `15`   | `SIGTERM` | Term           | someone asks the process to end; the default of `kill` | yes                          |
+| `18`   | `SIGCONT` | Cont           | `fg` or `bg` continues a stopped job                   | yes, but it continues anyway |
+| `19`   | `SIGSTOP` | Stop           | someone wants the process to stop **now**              | **no**                       |
+| `20`   | `SIGTSTP` | Stop           | you pressed <kbd>Ctrl</kbd>+<kbd>Z</kbd>               | yes                          |
+| `21`   | `SIGTTIN` | Stop           | a background process tried to read from the terminal   | yes                          |
 
 The numbers `18` to `21` are for x86 and ARM computers; other processors use other numbers. Use the **names** in
 commands, `kill -CONT`, not `kill -18`: they work everywhere. `man 7 signal` has the full list.
@@ -210,16 +205,16 @@ commands, `kill -CONT`, not `kill -18`: they work everywhere. `man 7 signal` has
 
 Despite its name, `kill` **sends a signal**. Only `SIGTERM`, its default, asks the process to end.
 
-| Command                         | What it does                                                    |
-| ------------------------------- | --------------------------------------------------------------- |
-| `kill -l`                       | Lists all the signals, with their numbers                       |
-| `kill -l <NUMBER>`         | Prints the name of a signal: `kill -l 15` prints `TERM`                               |
-| `kill <PID>`                    | Sends `SIGTERM`, the default, to the process                                 |
-| `kill -KILL <PID>`              | Sends `SIGKILL`; `kill -9 <PID>` and `kill -SIGKILL <PID>` are the same |
-| `kill -STOP <PID>`              | Stops the process                                               |
-| `kill -CONT <PID>`              | Continues the stopped process                                   |
-| `kill <PID1> <PID2> ...`        | Sends the signal (`SIGTERM`, or the one you give) to several processes                           |
-| `kill %<N>`                     | Sends the signal to job `N` of this shell (see [jobs](#foreground-and-background)) |
+| Command                  | What it does                                                                       |
+| ------------------------ | ---------------------------------------------------------------------------------- |
+| `kill -l`                | Lists all the signals, with their numbers                                          |
+| `kill -l <NUMBER>`       | Prints the name of a signal: `kill -l 15` prints `TERM`                            |
+| `kill <PID>`             | Sends `SIGTERM`, the default, to the process                                       |
+| `kill -KILL <PID>`       | Sends `SIGKILL`; `kill -9 <PID>` and `kill -SIGKILL <PID>` are the same            |
+| `kill -STOP <PID>`       | Stops the process                                                                  |
+| `kill -CONT <PID>`       | Continues the stopped process                                                      |
+| `kill <PID1> <PID2> ...` | Sends the signal (`SIGTERM`, or the one you give) to several processes             |
+| `kill %<N>`              | Sends the signal to job `N` of this shell (see [jobs](#foreground-and-background)) |
 
 Start `sleep 1000` in the second terminal and send it signals from the first one:
 
@@ -229,19 +224,21 @@ Start `sleep 1000` in the second terminal and send it signals from the first one
 [student@fedora ~]$ kill -STOP 3150
 [student@fedora ~]$ ps -o pid,stat,cmd -p 3150
     PID STAT CMD
-   3150 T+   sleep 1000
+   3150 T    sleep 1000
 [student@fedora ~]$ kill -CONT 3150
 [student@fedora ~]$ ps -o pid,stat,cmd -p 3150
     PID STAT CMD
-   3150 S+   sleep 1000
+   3150 S    sleep 1000
 [student@fedora ~]$ kill 3150
 [student@fedora ~]$ ps -o pid,stat,cmd -p 3150
     PID STAT CMD
 ```
 
-- `SIGSTOP` paused `sleep`: its state became `T` (stopped).
-- `SIGCONT` continued it: it is waiting again (`S`).
-- `SIGTERM` ended it: `ps` finds no process with this PID, and the second terminal prints `Terminated`.
+- `SIGSTOP` paused `sleep`: its state became `T` (stopped). The second shell printed `[1]+  Stopped (signal)` and
+  took the terminal back, so `sleep` lost the `+` of the foreground: it is now a job in the background.
+- `SIGCONT` continued it, still in the background: it is waiting again (`S`).
+- `SIGTERM` ended it: `ps` finds no process with this PID, and the second shell prints `[1]+  Terminated` before its
+  next prompt.
 
 :::caution
 
@@ -255,12 +252,12 @@ files, delete its temporary files), `SIGKILL` does not give it any chance.
 The terminal turns some keys into signals for the process that runs in the **foreground**, the one that reads the
 keyboard:
 
-| Keys                          | Sends     | What happens, by default                                                                 |
-| ----------------------------- | --------- | ---------------------------------------------------------------------------- |
-| <kbd>Ctrl</kbd>+<kbd>C</kbd>  | `SIGINT`  | the foreground job ends                                                             |
-| <kbd>Ctrl</kbd>+<kbd>\\</kbd> | `SIGQUIT` | the foreground job ends, and the system saves a core dump                                      |
+| Keys                          | Sends     | What happens, by default                                                                                |
+| ----------------------------- | --------- | ------------------------------------------------------------------------------------------------------- |
+| <kbd>Ctrl</kbd>+<kbd>C</kbd>  | `SIGINT`  | the foreground job ends                                                                                 |
+| <kbd>Ctrl</kbd>+<kbd>\\</kbd> | `SIGQUIT` | the foreground job ends, and the system saves a core dump                                               |
 | <kbd>Ctrl</kbd>+<kbd>Z</kbd>  | `SIGTSTP` | the foreground job is stopped, and the shell shows the prompt (see [below](#foreground-and-background)) |
-| <kbd>Ctrl</kbd>+<kbd>D</kbd>  | no signal | at the start of a line, _end of file_: the program reads nothing more                            |
+| <kbd>Ctrl</kbd>+<kbd>D</kbd>  | no signal | at the start of a line, _end of file_: the program reads nothing more                                   |
 
 ```shell-session
 [student@fedora ~]$ sleep 100
@@ -283,7 +280,7 @@ window closes.
 
 A program can replace the default action of a signal with its own **signal handler**: a part of its code that runs
 when the signal arrives, instead of the default action. A `bash` script sets a handler with `trap`, which runs a
-command or a function.. Create the file `~/lab04/stubborn.sh` with `nano`:
+command or a function. Create the file `~/lab04/stubborn.sh` with `nano`:
 
 ```bash
 #!/bin/bash
@@ -317,17 +314,20 @@ working
 - <kbd>Ctrl</kbd>+<kbd>C</kbd> sends `SIGINT`: the script runs its handler, prints the message, and keeps working.
 - <kbd>Ctrl</kbd>+<kbd>\\</kbd> sends `SIGQUIT`, which has no handler: the script ends.
 
-| Command                         | What it does                                                    |
-| ------------------------------- | --------------------------------------------------------------- |
-| `trap '<command>' <SIGNAL>`     | Runs `command` when `SIGNAL` arrives; the quotes make it **one** word         |
-| `trap '' <SIGNAL>`              | **Ignores** the signal                                          |
-| `trap - <SIGNAL>`               | Goes back to the default action                                 |
-| `trap -p`                       | Prints the handlers                                             |
+| Command                     | What it does                                                          |
+| --------------------------- | --------------------------------------------------------------------- |
+| `trap '<command>' <SIGNAL>` | Runs `command` when `SIGNAL` arrives; the quotes make it **one** word |
+| `trap '' <SIGNAL>`          | **Ignores** the signal                                                |
+| `trap - <SIGNAL>`           | Goes back to the default action                                       |
+| `trap -p`                   | Prints the handlers                                                   |
 
 :::info
 
 `trap` keeps the handler as **text**, and the shell runs that text when the signal arrives, as if you typed it then.
-The quotes decide **when** a variable in it is replaced:
+The quotes decide **when** a variable in it is replaced: between single quotes, only when the signal arrives; between
+double quotes, right away, when you run `trap`.
+
+:::
 
 :::info
 
@@ -346,7 +346,7 @@ The shell can also start commands in the **background**. They are called **jobs*
 and shows the prompt right away, so they run at the same time as the commands you type. A job is either _running_ or
 _stopped_.
 
-![Foreground and background](./fg-and-bg.png)
+![Foreground and background](./images/fg-and-bg.svg)
 
 A command starts in the foreground (`cmd`) or in the background (`cmd &`). <kbd>Ctrl</kbd>+<kbd>Z</kbd> stops the
 foreground process and moves it to the background, `bg` continues a stopped job in the background, and `fg` brings a job
@@ -376,15 +376,15 @@ Put `&` at the end of a command to run it in the background:
 - `$!` is the PID of the last job started with `&`.
 - `%1` means _job 1_: `kill %1` sent `SIGTERM` to it, and the shell said that it ended when it showed the next prompt.
 
-| Command        | What it does                                                         |
-| -------------- | -------------------------------------------------------------------- |
-| `command &`    | Runs `command` in the background, as a job                           |
-| `jobs`         | Lists the jobs of this shell                                         |
-| `jobs -l`      | Lists them with their PIDs                                           |
-| `fg %<N>`      | Brings job `N` to the **foreground** (and continues it, if it is stopped) |
-| `bg %<N>`      | Continues the **stopped** job `N` in the **background**              |
-| `kill %<N>`    | Sends `SIGTERM` to job `N`                                           |
-| `fg`, `bg`     | Without `%<N>`, they work on the current job, the one with `+`       |
+| Command     | What it does                                                              |
+| ----------- | ------------------------------------------------------------------------- |
+| `command &` | Runs `command` in the background, as a job                                |
+| `jobs`      | Lists the jobs of this shell                                              |
+| `jobs -l`   | Lists them with their PIDs                                                |
+| `fg %<N>`   | Brings job `N` to the **foreground** (and continues it, if it is stopped) |
+| `bg %<N>`   | Continues the **stopped** job `N` in the **background**                   |
+| `kill %<N>` | Sends `SIGTERM` to job `N`                                                |
+| `fg`, `bg`  | Without `%<N>`, they work on the current job, the one with `+`            |
 
 :::caution
 
@@ -462,10 +462,10 @@ only a second `exit` closes it (and ends the jobs).
 
 The kernel groups the processes of a terminal in two levels:
 
-| Group             | What it is                                                                 | Its ID: the PID of its **leader**                                           | Its leader                                     |
-| ----------------- | -------------------------------------------------------------------------- | ------------------------------------------------ | ---------------------------------------------- |
-| **process group** | one **job**: all the processes of one command line, `sleep 100 \| cat` is one group of two processes | `PGID`: the first process of the command line | the **group leader**                           |
-| **session**       | all the process groups of **one terminal**                                 | `SID`, the PID of the shell                       | the **session leader**: the shell, `s` in `STAT` |
+| Group             | What it is                                                                                           | Its ID: the PID of its **leader**             | Its leader                                       |
+| ----------------- | ---------------------------------------------------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------ |
+| **process group** | one **job**: all the processes of one command line, `sleep 100 \| cat` is one group of two processes | `PGID`: the first process of the command line | the **group leader**                             |
+| **session**       | all the process groups of **one terminal**                                                           | `SID`, the PID of the shell                   | the **session leader**: the shell, `s` in `STAT` |
 
 The terminal is the **controlling terminal** of the session. Its input, and the signals of the keys
 (<kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>Z</kbd>, ...), go to the **foreground process group**, so they
@@ -513,7 +513,8 @@ Close this terminal window, and look for the two jobs from another terminal:
 ```
 
 - `sleep 1000` received `SIGHUP` and ended.
-- `sleep 2000` ignored it and keeps running, without a terminal (`?`); its parent ended, so its new parent is PID `1`.
+- `sleep 2000` ignored it and keeps running, without a terminal (`?`). Its parent ended, so it was adopted: its new
+  parent is PID `1`, or a process that adopts orphans, like `systemd --user`.
 
 :::info
 
@@ -529,6 +530,64 @@ terminal, even without `nohup`.
 
 :::
 
+## Process Priority: `nice` and `renice`
+
+When more processes want to run than there are processors, the **scheduler** (the part of the kernel that chooses
+which process runs next) shares the time of the processors between them. The **niceness** of a process tells it how:
+a number from `-20` to `19`, `0` by default, that a child inherits from its parent. A **nicer** process (a higher
+number) has a **lower priority**: it gets less processor time when other processes want it too.
+
+Think of the queue at a coffee machine: a nice person lets the others go first, but still gets a coffee when nobody
+is waiting.
+
+| Command                  | What it does                                                                           |
+| ------------------------ | -------------------------------------------------------------------------------------- |
+| `nice`                   | Prints the niceness of the shell                                                       |
+| `nice -n <N> <COMMAND>`  | Runs the command with a niceness higher by `N`; `nice <COMMAND>` adds `10`             |
+| `renice -n <N> -p <PID>` | Sets the niceness of a running process to `N`                                          |
+| `ps -o pid,ni,pcpu,comm` | Shows the niceness (`NI`) and the share of the processor (`%CPU`) since the start      |
+| `top -p <PID1>,<PID2>`   | Shows the niceness (`NI`) and the share of the processor (`%CPU`) now, every 3 seconds |
+
+`yes` prints `y` forever, so it always wants the processor. `taskset -c 0` runs both copies only on the first
+processor, so that they compete. After a few seconds:
+
+```shell-session
+[student@fedora ~]$ nice
+0
+[student@fedora ~]$ taskset -c 0 yes > /dev/null &
+[1] 5100
+[student@fedora ~]$ taskset -c 0 nice -n 10 yes > /dev/null &
+[2] 5101
+[student@fedora ~]$ ps -o pid,ni,pcpu,stat,comm -p 5100,5101
+    PID  NI %CPU STAT COMMAND
+   5100   0 90.2 R    yes
+   5101  10  9.6 RN   yes
+[student@fedora ~]$ renice -n 15 -p 5101
+5101 (process ID) old priority 10, new priority 15
+[student@fedora ~]$ renice -n 10 -p 5101
+renice: failed to set priority for 5101 (process ID): Permission denied
+[student@fedora ~]$ kill %1 %2
+```
+
+- `nice -n 10` started the second `yes` with the niceness `10`: it got about a tenth of the processor, and the `N` in
+  `STAT` marks it as nicer.
+- `renice` raised its niceness to `15`, but could not lower it back to `10`.
+
+:::caution
+
+A user can only **raise** the niceness of their own processes. Lowering it, even back to the old value, needs `root`
+(`sudo renice`).
+
+:::
+
+:::note
+
+Start the processes that you compare from the **same** terminal: the kernel first shares the processor between the
+sessions (see [Sessions and Process Groups](#sessions-and-process-groups)), and only then between the processes of
+each session, by their niceness.
+
+:::
+
 ## Environment Variables
 
 Every process has an **environment**: a list of variables, each written as `NAME=value`. Programs read it to configure
@@ -539,12 +598,12 @@ programs. The names are case-sensitive (`HOME` and `home` are different variable
 A process **receives** its environment from its parent when it starts: usually a **copy** of the parent's environment.
 From then on the two are separate: a change in one does not reach the other.
 
-| Command            | What it does                                                        |
-| ------------------ | ------------------------------------------------------------------- |
-| `printenv`         | Prints all the environment variables                                |
-| `printenv <NAME>`  | Prints the value of one variable                                    |
-| `env`              | Prints all the environment variables, like `printenv`               |
-| `echo $NAME`       | The **shell** replaces `$NAME` with its value, then `echo` prints it |
+| Command           | What it does                                                         |
+| ----------------- | -------------------------------------------------------------------- |
+| `printenv`        | Prints all the environment variables                                 |
+| `printenv <NAME>` | Prints the value of one variable                                     |
+| `env`             | Prints all the environment variables, like `printenv`                |
+| `echo $NAME`      | The **shell** replaces `$NAME` with its value, then `echo` prints it |
 
 ```shell-session
 [student@fedora ~]$ printenv HOME
@@ -563,14 +622,14 @@ The shell has two kinds of variables:
 - **environment variables**: they are part of the environment, so every command started from this shell receives a
   copy.
 
-| Syntax                  | What it does                                                                 |
-| ----------------------- | ---------------------------------------------------------------------------- |
-| `NAME=value`            | Creates a **shell variable**, or changes the value of an existing variable                     |
-| `export NAME`           | Makes the variable an **environment variable**: every command started **from now on** receives it                                        |
-| `export NAME=value`     | Both at once                                                                 |
-| `NAME=value command`    | An environment variable **only for** `command`; the shell does not keep it  |
-| `unset NAME`            | Deletes the variable, from the shell and from the environment                                                          |
-| `$NAME`              | Replaced by the shell with the value, or with nothing if the variable does not exist          |
+| Syntax               | What it does                                                                                                           |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `NAME=value`         | Creates a **shell variable**, or changes the value of an existing variable                                             |
+| `export NAME`        | Makes the variable an **environment variable**: every command started **from now on** receives it                      |
+| `export NAME=value`  | Both at once                                                                                                           |
+| `NAME=value command` | An environment variable **only for** `command`; the shell does not keep it                                             |
+| `unset NAME`         | Deletes the variable, from the shell and from the environment                                                          |
+| `$NAME`              | Replaced by the shell with the value, or with nothing if the variable does not exist                                   |
 | `${NAME}`            | The same, with clear limits: `"${NAME}_old"` is the value followed by `_old`; `"$NAME_old"` is the variable `NAME_old` |
 
 ```shell-session
@@ -632,15 +691,15 @@ ls: nu se poate accesa '/nope': Fișier sau director inexistent
 
 When the prompt shows up, the shell already has many variables, set when you logged in or by its startup files:
 
-| Variable          | Value                                                                  |
-| ----------------- | ---------------------------------------------------------------------- |
-| `HOME`            | your home directory, `~`                                               |
-| `USER`            | your user name                                                         |
-| `SHELL`           | your shell, from `/etc/passwd`                                         |
-| `PWD`, `OLDPWD`   | the current directory and the previous one (`cd -` goes to `OLDPWD`)   |
-| `PATH`            | the directories with the programs, separated by `:` (see [The `PATH` Search](#the-path-search)) |
-| `LANG`            | the language and the encoding of the characters                        |
-| `PS1`             | the prompt; a **shell variable**, not exported                         |
+| Variable        | Value                                                                                           |
+| --------------- | ----------------------------------------------------------------------------------------------- |
+| `HOME`          | your home directory, `~`                                                                        |
+| `USER`          | your user name                                                                                  |
+| `SHELL`         | your shell, from `/etc/passwd`                                                                  |
+| `PWD`, `OLDPWD` | the current directory and the previous one (`cd -` goes to `OLDPWD`)                            |
+| `PATH`          | the directories with the programs, separated by `:` (see [The `PATH` Search](#the-path-search)) |
+| `LANG`          | the language and the encoding of the characters                                                 |
+| `PS1`           | the prompt; a **shell variable**, not exported                                                  |
 
 :::tip
 
@@ -653,11 +712,11 @@ directory, `\$` is `$` (or `#` for `root`). Try `PS1='\u in \w \$ '`. The change
 
 The shell sets a few more values that you can only read:
 
-| Parameter | Value                                                                       |
-| --------- | --------------------------------------------------------------------------- |
+| Parameter | Value                                                                              |
+| --------- | ---------------------------------------------------------------------------------- |
 | `$?`      | the **exit code** of the last command: `0` means _success_, anything else an error |
-| `$$`      | the PID of the shell                                                        |
-| `$!`      | the PID of the job most recently sent to the background, with `&` or `bg`                                   |
+| `$$`      | the PID of the shell                                                               |
+| `$!`      | the PID of the job most recently sent to the background, with `&` or `bg`          |
 
 ```shell-session
 [student@fedora ~]$ ls /nope
@@ -668,8 +727,8 @@ ls: cannot access '/nope': No such file or directory
 0
 ```
 
-`ls` failed, with the exit code `2`. The second `echo $?` prints the exit code of the first `echo`, which succeeded: `$?`
-changes after **every** command.
+`ls` failed, with the exit code `2`. The second `echo $?` prints the exit code of the first `echo`, which succeeded:
+`$?` changes after **every** command.
 
 ## The Command Line
 
@@ -679,12 +738,12 @@ Before a command starts, the shell reads the whole line and splits it into parts
 [student@fedora lab04]$ LANG=C sort -r "$HOME/my notes.txt" my\ list.txt *.csv > sorted.txt 2> errors.txt
 ```
 
-| Part                  | In the example                                  | What it is                                                            |
-| --------------------- | ----------------------------------------------- | --------------------------------------------------------------------- |
-| assignments           | `LANG=C`                                        | `NAME=value` words **at the start**: variables only for this command  |
-| the command           | `sort`                                          | the first word that is not an assignment or a redirect               |
-| the parameters        | `-r`, `"$HOME/my notes.txt"`, `my\ list.txt`, `*.csv` | everything else: options, file names, texts                     |
-| redirects             | `> sorted.txt`, `2> errors.txt`                 | a redirect and the word after it; they are for the shell, not for the command, and can be **anywhere** |
+| Part           | In the example                                        | What it is                                                                                             |
+| -------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| assignments    | `LANG=C`                                              | `NAME=value` words **at the start**: variables only for this command                                   |
+| the command    | `sort`                                                | the first word that is not an assignment or a redirect                                                 |
+| the parameters | `-r`, `"$HOME/my notes.txt"`, `my\ list.txt`, `*.csv` | everything else: options, file names, texts                                                            |
+| redirects      | `> sorted.txt`, `2> errors.txt`                       | a redirect and the word after it; they are for the shell, not for the command, and can be **anywhere** |
 
 Then, step by step:
 
@@ -737,24 +796,24 @@ ls: cannot access '/nope': No such file or directory
 Some characters have a special meaning for the shell: the space, `$`, `*`, `?`, `[`, `{`, `~`, `>`, `<`, `|`, `&`, `;`,
 `#`, `'`, `"` and `\`. **Quotes** and `\` turn the special meaning off:
 
-| Written as    | What it does                                                                    |
-| ------------- | ------------------------------------------------------------------------------- |
-| `'...'`       | **single quotes**: everything inside is plain text, nothing is replaced         |
-| `"..."`       | **double quotes**: `$NAME` is still replaced, but the result stays **one** word; globs are not expanded |
-| `\`           | the next character is plain text: `\ ` is a space that does not split, `\$` is a `$` |
+| Written as | What it does                                                                                            |
+| ---------- | ------------------------------------------------------------------------------------------------------- |
+| `'...'`    | **single quotes**: everything inside is plain text, nothing is replaced                                 |
+| `"..."`    | **double quotes**: `$NAME` is still replaced, but the result stays **one** word; globs are not expanded |
+| `\`        | the next character is plain text: `\ ` is a space that does not split, `\$` is a `$`                    |
 
 With `NAME="Alice   Smith"` (three spaces), this is what `echo` receives:
 
-| You type                       | `echo` receives                 | Why                                                         |
-| ------------------------------ | ------------------------------- | ----------------------------------------------------------- |
-| `echo $NAME`                   | `Alice`, `Smith`                | no quotes: replaced, then split at the spaces               |
-| `echo "$NAME"`                 | `Alice   Smith`                 | double quotes: replaced, **one** word, the spaces are kept  |
-| `echo '$NAME'`                 | `$NAME`                         | single quotes: **nothing** is replaced                      |
-| `echo \$NAME`                  | `$NAME`                         | `\$`: the `$` is just a character                           |
-| `echo my\ file.txt`            | `my file.txt`                   | `\ `: the space does not split                              |
-| `echo "\$NAME is $NAME"`       | `$NAME is Alice   Smith`        | inside `"..."`, `\$` is a `$`, `$NAME` is replaced          |
-| `echo "it's" 'say "hi"'`       | `it's`, `say "hi"`              | each kind of quotes protects the other one                  |
-| `echo 'a\b'`                   | `a\b`                           | inside `'...'`, `\` is just a character                     |
+| You type                 | `echo` receives          | Why                                                        |
+| ------------------------ | ------------------------ | ---------------------------------------------------------- |
+| `echo $NAME`             | `Alice`, `Smith`         | no quotes: replaced, then split at the spaces              |
+| `echo "$NAME"`           | `Alice   Smith`          | double quotes: replaced, **one** word, the spaces are kept |
+| `echo '$NAME'`           | `$NAME`                  | single quotes: **nothing** is replaced                     |
+| `echo \$NAME`            | `$NAME`                  | `\$`: the `$` is just a character                          |
+| `echo my\ file.txt`      | `my file.txt`            | `\ `: the space does not split                             |
+| `echo "\$NAME is $NAME"` | `$NAME is Alice   Smith` | inside `"..."`, `\$` is a `$`, `$NAME` is replaced         |
+| `echo "it's" 'say "hi"'` | `it's`, `say "hi"`       | each kind of quotes protects the other one                 |
+| `echo 'a\b'`             | `a\b`                    | inside `'...'`, `\` is just a character                    |
 
 ```shell-session
 [student@fedora ~]$ NAME="Alice   Smith"
@@ -787,16 +846,16 @@ order, before the command starts. In this directory:
 docs  notes.txt  photo1.png  photo2.png  photo3.png  photoA.png  report.md  todo.txt
 ```
 
-| Glob              | Matches                                         | `echo` receives                                         |
-| ----------------- | ----------------------------------------------- | ------------------------------------------------------- |
-| `*.txt`           | `*`: any characters, or none (but not `/`)                    | `notes.txt`, `todo.txt`                                 |
-| `photo?.png`      | `?`: exactly one character                      | `photo1.png`, `photo2.png`, `photo3.png`, `photoA.png`  |
-| `photo[12].png`   | `[12]`: one character, `1` or `2`                 | `photo1.png`, `photo2.png`                              |
-| `photo[0-9].png`  | `[0-9]`: one character in the range             | `photo1.png`, `photo2.png`, `photo3.png`                |
-| `photo[!0-9].png` | `[!0-9]`: one character **not** in the range (`[^0-9]` also works)    | `photoA.png`                                            |
-| `docs/**/*.txt`   | `**`: any directories, at any depth (needs `shopt -s globstar`) | `docs/2026/exam.txt`, `docs/plan.txt`   |
-| `{a,b,c}.pdf`     | `{...}`: one word for each, **even if the file does not exist** | `a.pdf`, `b.pdf`, `c.pdf`               |
-| `*.pdf`           | no file matches                                 | `*.pdf`, the glob as it is                              |
+| Glob              | Matches                                                            | `echo` receives                                        |
+| ----------------- | ------------------------------------------------------------------ | ------------------------------------------------------ |
+| `*.txt`           | `*`: any characters, or none (but not `/`)                         | `notes.txt`, `todo.txt`                                |
+| `photo?.png`      | `?`: exactly one character                                         | `photo1.png`, `photo2.png`, `photo3.png`, `photoA.png` |
+| `photo[12].png`   | `[12]`: one character, `1` or `2`                                  | `photo1.png`, `photo2.png`                             |
+| `photo[0-9].png`  | `[0-9]`: one character in the range                                | `photo1.png`, `photo2.png`, `photo3.png`               |
+| `photo[!0-9].png` | `[!0-9]`: one character **not** in the range (`[^0-9]` also works) | `photoA.png`                                           |
+| `docs/**/*.txt`   | `**`: any directories, at any depth (needs `shopt -s globstar`)    | `docs/2026/exam.txt`, `docs/plan.txt`                  |
+| `{a,b,c}.pdf`     | `{...}`: one word for each, **even if the file does not exist**    | `a.pdf`, `b.pdf`, `c.pdf`                              |
+| `*.pdf`           | no file matches                                                    | `*.pdf`, the glob as it is                             |
 
 :::caution
 
@@ -823,11 +882,11 @@ command at all.
 
 Not every command is a program:
 
-| Kind                 | What it is                                                         | Examples                                         | Help         |
-| -------------------- | ------------------------------------------------------------------ | ------------------------------------------------ | ------------ |
-| **built-in** command | part of the shell: it runs **inside** it, without a new process     | `cd`, `export`, `unset`, `exit`, `jobs`, `fg`, `bg`, `trap`, `type` | `help <name>` |
-|                      | some are built in only to be faster, and also exist as programs    | `echo`, `printf`, `kill`, `pwd`                  |              |
-| **external** command | an executable file on the disk, found in `PATH`; the shell starts it as a **child process** | `ls`, `sort`, `grep`, `sleep`, `bash`  | `man <name>` |
+| Kind                 | What it is                                                                                  | Examples                                                            | Help          |
+| -------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ------------- |
+| **built-in** command | part of the shell: it runs **inside** it, without a new process                             | `cd`, `export`, `unset`, `exit`, `jobs`, `fg`, `bg`, `trap`, `type` | `help <name>` |
+|                      | some are built in only to be faster, and also exist as programs                             | `echo`, `printf`, `kill`, `pwd`                                     |               |
+| **external** command | an executable file on the disk, found in `PATH`; the shell starts it as a **child process** | `ls`, `sort`, `grep`, `sleep`, `bash`                               | `man <name>`  |
 
 `type` tells which one a command is:
 
@@ -904,45 +963,31 @@ directory, in every new terminal.
 
 ## Troubleshooting
 
-| Problem                                                 | Solution                                                                                                       |
-| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| <kbd>Ctrl</kbd>+<kbd>C</kbd> does not stop a program    | It handles or ignores `SIGINT`: try <kbd>Ctrl</kbd>+<kbd>\\</kbd>, or <kbd>Ctrl</kbd>+<kbd>Z</kbd> followed by `kill %1`; as a last resort, `kill -KILL <PID>` from another terminal |
-| `kill` does not end a process                           | It handles `SIGTERM`: use `kill -KILL <PID>`                                                                   |
-| A stopped process does not react to `kill`              | It receives the signal when it continues: `kill -CONT <PID>`, or use `kill -KILL <PID>`                        |
-| `bash: kill: (4242) - Operation not permitted`          | The process belongs to another user                                                                            |
-| `bash: kill: %1: no such job` or `fg: current: no such job` | The job belongs to another terminal (every shell has its own jobs), or it has already ended; use the PID       |
-| `[1]+  Stopped` right after `command &`                 | The job tries to read the keyboard: bring it to the foreground with `fg`, or redirect its input                |
-| `There are stopped jobs.` when you close the shell      | Continue or end them (`fg`, `kill %N`); a second `exit` ends them                                              |
-| A job writes over the commands you type                 | Redirect its output to a file, or to `/dev/null`                                                               |
-| `bash: NAME: command not found` after `NAME = value`    | No spaces around `=`                                                                                           |
-| A child does not see a variable                         | It is a shell variable: `export` it                                                                            |
-| `bash: <command>: command not found`                    | Check the name, then `echo $PATH`: the directory of the program is not in `PATH`, or `PATH` was replaced; open a new terminal |
-| A file in the current directory is `command not found`  | The shell does not search the current directory: run it as `./name`                                            |
-| `cannot access '*.pdf'`                                 | No file matches the glob, so the command received it as it is                                                  |
-| A name with a space becomes two files                   | Put it, or the variable that holds it, between double quotes                                                   |
-| The shell shows `>` and waits                           | A quote is not closed: close it, or press <kbd>Ctrl</kbd>+<kbd>C</kbd> and type the line again                 |
+| Problem                                                                    | Solution                                                                                                                                                                             |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| <kbd>Ctrl</kbd>+<kbd>C</kbd> does not stop a program                       | It handles or ignores `SIGINT`: try <kbd>Ctrl</kbd>+<kbd>\\</kbd>, or <kbd>Ctrl</kbd>+<kbd>Z</kbd> followed by `kill %1`; as a last resort, `kill -KILL <PID>` from another terminal |
+| `kill` does not end a process                                              | It handles `SIGTERM`: use `kill -KILL <PID>`                                                                                                                                         |
+| A stopped process does not react to `kill`                                 | It receives the signal when it continues: `kill -CONT <PID>`, or use `kill -KILL <PID>`                                                                                              |
+| `bash: kill: (4242) - Operation not permitted`                             | The process belongs to another user                                                                                                                                                  |
+| `bash: kill: %1: no such job` or `fg: current: no such job`                | The job belongs to another terminal (every shell has its own jobs), or it has already ended; use the PID                                                                             |
+| `[1]+  Stopped` right after `command &`                                    | The job tries to read the keyboard: bring it to the foreground with `fg`, or redirect its input                                                                                      |
+| `There are stopped jobs.` when you close the shell                         | Continue or end them (`fg`, `kill %N`); a second `exit` ends them                                                                                                                    |
+| A job writes over the commands you type                                    | Redirect its output to a file, or to `/dev/null`                                                                                                                                     |
+| `renice: failed to set priority for <PID> (process ID): Permission denied` | Only `root` can lower the niceness, or change the processes of other users                                                                                                           |
+| `nice` seems to change nothing                                             | The processes do not compete: there are free processors, or they run in different terminals. Start them from the same terminal, with `taskset -c 0`                                  |
+| `bash: NAME: command not found` after `NAME = value`                       | No spaces around `=`                                                                                                                                                                 |
+| A child does not see a variable                                            | It is a shell variable: `export` it                                                                                                                                                  |
+| `bash: <command>: command not found`                                       | Check the name, then `echo $PATH`: the directory of the program is not in `PATH`, or `PATH` was replaced; open a new terminal                                                        |
+| A file in the current directory is `command not found`                     | The shell does not search the current directory: run it as `./name`                                                                                                                  |
+| `cannot access '*.pdf'`                                                    | No file matches the glob, so the command received it as it is                                                                                                                        |
+| A name with a space becomes two files                                      | Put it, or the variable that holds it, between double quotes                                                                                                                         |
+| The shell shows `>` and waits                                              | A quote is not closed: close it, or press <kbd>Ctrl</kbd>+<kbd>C</kbd> and type the line again                                                                                       |
 
 ## Exercises
 
-The exercises get harder as you go:
-
-- 🧪 [First Steps](#first-steps) (exercises 1 - 23) goes once through **everything** in this lab, with easy exercises;
-- 🏠 [Going Further](#going-further) (exercises 24 - 51) has more exercises to do at home, harder as you go;
-- 📝 [Challenges](#challenges) (exercises 52 - 62) has the hardest ones.
-
-Exercise 1 creates the files and directories that all the other exercises start from. Run the commands in `~/lab04`,
-unless the exercise says otherwise. If you change or delete one of the files from exercise 1, run its commands again to
-get it back.
-
-Some exercises ask for things that the lab does not show you, for example an option that is not in the tables
-above. Find it in the **manual page** of the command (`man <command>`), as explained in
-[Searching in a Manual Page](/docs/labs/02#searching-in-a-manual-page) in lab 02. `jobs`, `fg`, `bg`, `trap`, `export`
-and the other built-in commands do not have a manual page of their own: use `help <command>`, for example `help trap`,
-or search `man bash`.
-
-Keep **two terminals side by side** in Sway: the first one to run the commands, and the second one to run the commands
-that you inspect, or to check the results. Many exercises use the PID of a process: it is different on your computer,
-use the one that `pgrep`, `ps` or `$!` prints for you.
+- 🧪 [First Steps](#first-steps) (exercises 1 - 15): one idea at a time, in the order of the lab, to do in the lab;
+- 🏠 [Going Further](#going-further) (exercises 16 - 41): longer exercises, to do at home;
+- 📝 [Challenges](#challenges) (exercises 42 - 49): the hardest ones, like the ones at the exam.
 
 :::danger
 
@@ -953,599 +998,1054 @@ processes, and check the PID twice before `kill -KILL`.
 
 ### 🧪 First Steps {/* #first-steps */}
 
-1. **The practice tree**:
-   1. run these commands to create the files used in the exercises (copy them from the browser with
-      <kbd>Ctrl</kbd>+<kbd>C</kbd> and paste them in the terminal with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>):
+Do these exercises in order, during the lab. Each one starts with what it wants you to achieve, and tries **one** idea
+from the lab: read the section linked under its goal if you get stuck. Run the commands in `~/lab04`, unless the
+exercise says otherwise, and keep **two terminals** side by side in Sway: many exercises watch a process of one
+terminal from the other one. The PIDs on your computer are different: use the ones that `pgrep`, `ps` or `$!` print.
 
-      ```bash
-      mkdir -p ~/lab04/bin ~/lab04/glob/docs/2026
-      cd ~/lab04
-      printf 'pear\nfig\n' > 'my notes.txt'
-      printf 'cherry\nBanana\napple\n' > 'my list.txt'
-      printf 'banana,3\napple,5\n' > a.csv
-      printf 'cherry,1\nkiwi,7\n' > b.csv
-      printf '#!/bin/bash\necho Hello!\n' > bin/hello
-      chmod +x bin/hello
-      cat > stubborn.sh << 'EOF'
-      #!/bin/bash
+1. **The practice tree**: Create the files that the other exercises use, in `~/lab04`.
+    <small>→ [Navigation](/docs/labs/02#navigation)</small>
 
-      # the signal handler
-      function no_interruptions_please () {
-          echo "No interruptions please"
-      }
+    1. run these commands (copy them from the browser with <kbd>Ctrl</kbd>+<kbd>C</kbd> and paste them in the terminal
+       with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>):
 
-      # register the signal handler
-      trap no_interruptions_please SIGINT
+       ```bash
+       mkdir -p ~/lab04/bin ~/lab04/glob/docs/2026
+       cd ~/lab04
+       printf 'pear\nfig\n' > 'my notes.txt'
+       printf 'cherry\nBanana\napple\n' > 'my list.txt'
+       printf 'banana,3\napple,5\n' > a.csv
+       printf 'cherry,1\nkiwi,7\n' > b.csv
+       printf '#!/bin/bash\necho Hello!\n' > bin/hello
+       chmod +x bin/hello
+       cat > stubborn.sh << 'EOF'
+       #!/bin/bash
 
-      while true; do
-          echo "working"
-          sleep 1
-      done
-      EOF
-      cd ~/lab04/glob
-      touch notes.txt todo.txt report.md photo1.png photo2.png photo3.png photoA.png docs/plan.txt docs/2026/exam.txt
-      cd ~/lab04
-      ```
+       # the signal handler
+       function no_interruptions_please () {
+           echo "No interruptions please"
+       }
 
-   2. run `tree` in `~/lab04`;
-   3. print `stubborn.sh` with `cat`.
+       # register the signal handler
+       trap no_interruptions_please SIGINT
 
-   **Check:** you see `bin/hello`, the two `.csv` files, `my list.txt`, `my notes.txt`, `stubborn.sh` and the `glob`
-   directory with 9 files; `stubborn.sh` is the script from [Handling a Signal](#handling-a-signal-trap). `chmod +x`
-   makes `hello` a program that can be run (you will learn about it in the lab about permissions). <small>→ [Navigation](/docs/labs/02#navigation)</small>
+       while true; do
+           echo "working"
+           sleep 1
+       done
+       EOF
+       cd ~/lab04/glob
+       touch notes.txt todo.txt report.md photo1.png photo2.png photo3.png photoA.png docs/plan.txt docs/2026/exam.txt
+       cd ~/lab04
+       ```
+
+    2. show the tree of `~/lab04`.
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    2. `bin/hello`, `a.csv`, `b.csv`, `my list.txt`, `my notes.txt`, `stubborn.sh`, and `glob` with 9 files (7 in
+       `glob`, `docs/plan.txt` and `docs/2026/exam.txt`).
+
+    **Why:** `stubborn.sh` is the script of [Handling a Signal](#handling-a-signal-trap); `chmod +x` makes `hello` a
+    program that can be run (the lab about permissions explains it).
+
+    </details>
 
 **Terminals**
 
-2. **Which terminal**:
-   1. print the terminal of the shell, in both terminals;
-   2. list the pseudo terminals in `/dev/pts`;
-   3. open a third terminal and list them again, then close it.
+2. **Which terminal**: Find the pseudo terminal of each shell, and use it to write into another window.
+    <small>→ [Terminal Emulators](#terminal-emulators)</small>
 
-   **Check:** each shell has its own `/dev/pts/<n>`; the third terminal adds one more number to the list, and its
-   number disappears after you close it. <small>→ [Terminal Emulators](#terminal-emulators)</small>
+    1. print the terminal of the shell, in both terminals;
+    2. list the pseudo terminals; open a third terminal, list them again, then close it;
+    3. from the first terminal, write `hello from the first terminal` into the second one.
 
-3. **Write to another terminal**:
-   1. find the terminal of the second shell, with `tty`;
-   2. from the first terminal, write `hello from the first terminal` into the second one, with `echo` and a redirect.
+    <details className="reveal">
+    <summary>Hint</summary>
 
-   **Check:** the text appears in the second terminal, without anything typed there. <small>→ [Terminal Emulators](#terminal-emulators)</small>
+    `man tty`; the tip at the end of [Terminal Emulators](#terminal-emulators).
 
-4. **A virtual terminal**:
-   1. in a terminal in Sway, find out in which virtual terminal Sway runs, with `loginctl`;
-   2. switch to the third virtual terminal with <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F3</kbd> (<kbd>Host</kbd>+<kbd>F3</kbd>
-      in VirtualBox);
-   3. log in as `student`, print the name of the terminal and list its processes with `ps`;
-   4. log out with `exit`;
-   5. switch back to Sway, using the number that `loginctl` printed.
+    </details>
 
-   **Check:** `VTNr` is `1` or `2`; `tty` prints `/dev/tty3`, and `ps` shows a `bash` on `tty3`; after `exit`, the
-   terminal asks for a login again; back in Sway, your windows are exactly as you left them. <small>→ [Virtual Terminals](#virtual-terminals)</small>
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. Each shell has its own `/dev/pts/<N>`, for example `/dev/pts/0` and `/dev/pts/1`.
+    2. `ls /dev/pts` shows one more number while the third terminal is open.
+    3. `echo hello from the first terminal > /dev/pts/1`: the text appears in the second terminal, without anything
+       typed there.
+
+    </details>
+
+3. **A virtual terminal**: Log in on a text mode terminal, and come back to Sway with your windows as you left them.
+    <small>→ [Virtual Terminals](#virtual-terminals)</small>
+
+    1. in a terminal in Sway, find out in which virtual terminal Sway runs;
+    2. switch to the third virtual terminal, log in as `student`, print the name of the terminal and list its processes;
+    3. log out, and switch back to Sway.
+
+    <details className="reveal">
+    <summary>Hint</summary>
+
+    The table of keys in [Virtual Terminals](#virtual-terminals); in VirtualBox, <kbd>Host</kbd>+<kbd>F3</kbd>.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. `VTNr=1` or `VTNr=2`.
+    2. `tty` prints `/dev/tty3`, and `ps` shows a `bash` on `tty3`.
+    3. After `exit`, the terminal asks for a login again; in Sway, your windows are exactly as you left them.
+
+    </details>
 
 **Signals**
 
-5. **The list of signals**:
-   1. list all the signals with `kill`;
-   2. print the name of signal `9` and the number of `SIGCONT`, with `kill -l`.
+4. **Stop and continue**: Pause a `sleep` from another terminal, then let it continue.
+    <small>→ [Signals](#signals) · [Sending a Signal](#sending-a-signal-kill)</small>
 
-   **Check:** signal `9` is `KILL`, and `CONT` is `18`. <small>→ [Sending a Signal](#sending-a-signal-kill)</small>
+    1. print the name of signal `9` and the number of `SIGCONT`;
+    2. run `sleep 1000` in the second terminal; in the first terminal, find its PID and stop it with a signal;
+    3. show its state with `ps -o pid,stat,cmd -p <PID>`, and look at the second terminal;
+    4. continue it, show its state again, and run `jobs` in the second terminal;
+    5. end it with `kill %1`, in the second terminal.
 
-6. **Stop and continue**:
-   1. in the second terminal, run `sleep 1000`;
-   2. in the first terminal, find its PID and stop it with a signal;
-   3. show its state with `ps -o pid,stat,cmd -p <PID>`, and look at the second terminal;
-   4. continue it, show its state again, and run `jobs` in the second terminal;
-   5. end it with `kill %1` in the second terminal.
+    <details className="reveal">
+    <summary>Hint</summary>
 
-   **Check:** the state is `T` after `SIGSTOP` and `S` after `SIGCONT`, without the `+`. As soon as `sleep` stopped,
-   the second shell printed `[1]+  Stopped (signal)`, took the terminal back and showed the prompt, so after
-   `SIGCONT`, `jobs` shows `sleep` as `Running` in the background. <small>→ [Sending a Signal](#sending-a-signal-kill)</small>
+    The table of [Sending a Signal](#sending-a-signal-kill); `man pgrep`.
 
-7. **Keys and signals**:
-   1. run `sleep 100` and end it with <kbd>Ctrl</kbd>+<kbd>C</kbd>;
-   2. run it again and end it with <kbd>Ctrl</kbd>+<kbd>\\</kbd>;
-   3. run it again and stop it with <kbd>Ctrl</kbd>+<kbd>Z</kbd>;
-   4. list the jobs.
+    </details>
 
-   **Check:** the terminal shows `^C` after <kbd>Ctrl</kbd>+<kbd>C</kbd>, `Quit (core dumped)` after
-   <kbd>Ctrl</kbd>+<kbd>\\</kbd> (only `Quit` if core dumps are turned off), and `Stopped` after
-   <kbd>Ctrl</kbd>+<kbd>Z</kbd>; `sleep` is still in the list of jobs. End it with `kill %1`. <small>→ [Keys That Send Signals](#keys-that-send-signals)</small>
+    <details className="reveal">
+    <summary>Check</summary>
 
-8. **A stubborn script**:
-   1. run `bash stubborn.sh`;
-   2. press <kbd>Ctrl</kbd>+<kbd>C</kbd> a few times;
-   3. stop it with <kbd>Ctrl</kbd>+<kbd>\\</kbd>.
+    1. `kill -l 9` prints `KILL`, `kill -l CONT` prints `18`.
+    2. `kill -STOP <PID>`: the second shell prints `[1]+  Stopped (signal)` and shows its prompt.
+    3. `T`, without `+`.
+    4. `S`, without `+`; `jobs` shows `sleep 1000` as `Running`.
+    5. The second shell prints `[1]+  Terminated`.
 
-   **Check:** <kbd>Ctrl</kbd>+<kbd>C</kbd> prints `No interruptions please` and the script keeps working;
-   <kbd>Ctrl</kbd>+<kbd>\\</kbd> ends it. <small>→ [Handling a Signal](#handling-a-signal-trap)</small>
+    **Why:** as soon as `sleep` stopped, its shell took the terminal back, so `sleep` became a job in the background.
+
+    </details>
+
+5. **Keys and a stubborn script**: Use the keys that send signals, and see a script that handles one of them.
+    <small>→ [Keys That Send Signals](#keys-that-send-signals) · [Handling a Signal](#handling-a-signal-trap)</small>
+
+    1. run `sleep 100` and end it with <kbd>Ctrl</kbd>+<kbd>C</kbd>; run it again and end it with
+       <kbd>Ctrl</kbd>+<kbd>\\</kbd>;
+    2. run it again, stop it with <kbd>Ctrl</kbd>+<kbd>Z</kbd>, list the jobs, and end it with `kill %1`;
+    3. run `bash stubborn.sh`, press <kbd>Ctrl</kbd>+<kbd>C</kbd> a few times, then end it with
+       <kbd>Ctrl</kbd>+<kbd>\\</kbd>.
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. `^C`, then `Quit (core dumped)` (only `Quit` if core dumps are turned off).
+    2. `[1]+  Stopped`; `jobs` still lists `sleep 100`.
+    3. Every <kbd>Ctrl</kbd>+<kbd>C</kbd> prints `No interruptions please` and the script keeps working;
+       <kbd>Ctrl</kbd>+<kbd>\\</kbd> ends it.
+
+    **Why:** the script has a handler only for `SIGINT`; `SIGQUIT` still has its default action.
+
+    </details>
 
 **Foreground and background**
 
-9. **Two jobs**:
-   1. start `sleep 300` and `sleep 400` in the background;
-   2. list the jobs, and then the jobs with their PIDs;
-   3. print the PID of the last job with `$!`;
-   4. end the first job using its job ID;
-   5. end the second job too, and list the jobs again.
+6. **Jobs**: Run three commands at the same time, and find out which one `fg` brings back.
+    <small>→ [Starting a Job](#starting-a-job-)</small>
 
-   **Check:** `jobs` shows `[1]` and `[2]`, with `+` at `[2]`; `$!` is the PID of `sleep 400`; after the next command,
-   the shell prints `[1]-  Terminated`; at the end, `jobs` prints nothing. <small>→ [Starting a Job](#starting-a-job-)</small>
-
-10. **To the background and back**:
-    1. run `sleep 200 > /dev/null` in the foreground;
-    2. stop it with the keyboard;
-    3. continue it in the background, and check with `jobs` that it runs;
-    4. bring it back to the foreground, and end it with the keyboard.
-
-    **Check:** `jobs` shows `Stopped`, then `Running`; after `fg`, the prompt does not show up until you press
-    <kbd>Ctrl</kbd>+<kbd>C</kbd>. <small>→ [Stopping and Continuing](#stopping-and-continuing-fg-and-bg)</small>
-
-11. **The current job**:
     1. start `sleep 300`, `sleep 400` and `sleep 500` in the background;
-    2. list the jobs, and find the current one;
+    2. list the jobs, with and without their PIDs, and print the PID of the last job;
     3. run `fg` **without** a job ID, and end the job with <kbd>Ctrl</kbd>+<kbd>C</kbd>;
-    4. list the jobs again, and end the others with `kill`.
+    4. end the two jobs that are left, with their job IDs, and list the jobs again.
 
-    **Check:** the current job (`+`) is `sleep 500`, the last one started, and `fg` brought it to the foreground; after
-    it ended, `sleep 400` became the current job. <small>→ [Starting a Job](#starting-a-job-)</small>
+    <details className="reveal">
+    <summary>Hint</summary>
+
+    The table of [Starting a Job](#starting-a-job-); [Special Parameters](#special-parameters---and-).
+
+    </details>
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    2. `[1]`, `[2]` and `[3]`, with `+` at `[3]`; `jobs -l` adds the PIDs; `$!` is the PID of `sleep 500`.
+    3. `fg` brought `sleep 500`, the current job, to the foreground; after it ended, `sleep 400` got the `+`.
+    4. `kill %1` and `kill %2`; at the end, `jobs` prints nothing.
+
+    </details>
+
+7. **To the background and back**: Move a command that you started in the foreground to the background, and back.
+    <small>→ [Stopping and Continuing](#stopping-and-continuing-fg-and-bg)</small>
+
+    1. run `sleep 200 > /dev/null`, and stop it with the keyboard;
+    2. continue it in the background, and check with `jobs` that it runs;
+    3. bring it back to the foreground, and end it with the keyboard.
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. `[1]+  Stopped`.
+    2. `bg` prints `[1]+ sleep 200 > /dev/null &`, and `jobs` shows `Running`.
+    3. After `fg`, the prompt does not show up until you press <kbd>Ctrl</kbd>+<kbd>C</kbd>.
+
+    </details>
 
 **Sessions**
 
-12. **Session and groups**:
+8. **Session and groups**: See how the kernel groups the processes of your terminal.
+    <small>→ [Sessions and Process Groups](#sessions-and-process-groups)</small>
+
     1. print the PID of your shell;
     2. start `sleep 100 | cat` in the background;
     3. list the processes of the terminal with the columns `pid`, `ppid`, `pgid`, `sid`, `tty`, `stat` and `comm`.
 
-    **Check:** all the processes have the PID of the shell as their `SID`; `sleep` and `cat` have the same `PGID`, the
-    PID of `sleep`; `bash` has `s` and `ps` has `+` in `STAT`. <small>→ [Sessions and Process Groups](#sessions-and-process-groups)</small>
+    <details className="reveal">
+    <summary>Check</summary>
 
-13. **Close the terminal**:
-    1. open a new terminal and start `sleep 1000 &` and `nohup sleep 2000 > /dev/null &` in it;
+    3. All the processes have the PID of the shell as their `SID`; `sleep` and `cat` have the same `PGID`, the PID of
+       `sleep`; `bash` has `s` and `ps` has `+` in `STAT`.
+
+    </details>
+
+9. **Close the terminal**: Keep one of two jobs running after its terminal closes.
+    <small>→ [Closing the Terminal](#closing-the-terminal-sighup-and-nohup)</small>
+
+    1. open a new terminal, and start `sleep 1000 &` and `nohup sleep 2000 > /dev/null &` in it;
     2. close the window of this terminal;
-    3. in another terminal, look for the two `sleep` processes;
-    4. end `sleep 2000` with `kill`.
+    3. in another terminal, look for the two `sleep` processes, with their parent and their terminal;
+    4. end `sleep 2000`.
 
-    **Check:** only `sleep 2000` is still running, without a terminal (`?`). Its parent ended, so it was adopted: its
-    new parent is PID `1`, or a process that adopts orphans, like `systemd --user` (see which one with
-    `ps -o pid,comm -p <PPID>`). <small>→ [Closing the Terminal](#closing-the-terminal-sighup-and-nohup)</small>
+    <details className="reveal">
+    <summary>Check</summary>
+
+    3. Only `sleep 2000` is still running, without a terminal (`?`); its parent is PID `1`, or a process that adopts
+       orphans, like `systemd --user` (see which one with `ps -o pid,comm -p <PPID>`).
+
+    **Why:** the closed terminal sent `SIGHUP` to the shell, and the shell to its jobs; `nohup` made `sleep 2000`
+    ignore it.
+
+    </details>
+
+**Priority**
+
+10. **Be nice**: Run two programs that compete for one processor, and give one of them a lower priority.
+    <small>→ [Process Priority](#process-priority-nice-and-renice)</small>
+
+    1. print the niceness of your shell;
+    2. start `yes > /dev/null` twice in the background, both on the first processor (`taskset -c 0`), the second one
+       with the niceness `10`;
+    3. after a few seconds, show the PID, the niceness, the share of the processor, the state and the name of both;
+    4. give the second one the niceness `15`, then try to set it back to `10`;
+    5. end both jobs.
+
+    <details className="reveal">
+    <summary>Hint</summary>
+
+    The table of [Process Priority](#process-priority-nice-and-renice); `man nice`, `man renice`.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. `0`.
+    3. The first `yes` has about `90` `%CPU`; the nice one about `10`, and an `N` in `STAT`.
+    4. `old priority 10, new priority 15`, then `Permission denied`.
+    5. `kill %1 %2`.
+
+    **Why:** a user can only make their processes nicer; only `root` can lower the niceness.
+
+    </details>
 
 **Variables**
 
-14. **Read variables**:
-    1. print `HOME`, `USER` and `SHELL` with `printenv`;
-    2. print the sentence `I am student and I live in /home/student` with `echo` and the variables `USER` and `HOME`;
-    3. count the environment variables.
+11. **Shell or environment**: Find out which variables reach a child process.
+    <small>→ [Shell Variables and `export`](#shell-variables-and-export) · [A Variable for One Command](#a-variable-for-one-command)</small>
 
-    **Check:** the sentence has your user and your home directory; there are a few dozen variables. <small>→ [Environment Variables](#environment-variables)</small>
-
-15. **Shell variable or environment variable**:
     1. set the shell variable `COLOR` to `blue`, and print it;
     2. check with `printenv COLOR` and with `bash -c 'echo "$COLOR"'` whether it is in the environment;
-    3. export it, and check again;
-    4. delete it, and print it again.
+    3. export it, and check again; then delete it, and print it again;
+    4. print the time in Tokyo, by setting `TZ` only for `date +%H:%M`, then print `TZ`.
 
-    **Check:** before `export`, `printenv` prints nothing and the child prints an empty line; after it, both print
-    `blue`; after `unset`, `echo` prints an empty line. <small>→ [Shell Variables and `export`](#shell-variables-and-export)</small>
+    <details className="reveal">
+    <summary>Check</summary>
 
-16. **Only for one command**:
-    1. print the time with `date +%H:%M`;
-    2. print the time in Tokyo and in New York (`America/New_York`), by setting `TZ` only for `date`;
-    3. print `TZ`.
+    1. `blue`.
+    2. `printenv` prints nothing, and the child prints an empty line.
+    3. After `export`, both print `blue`; after `unset`, `echo "$COLOR"` prints an empty line.
+    4. `TZ=Asia/Tokyo date +%H:%M` prints a time 7 hours after the time of Bucharest in winter; `echo "[$TZ]"` prints
+       `[]`.
 
-    **Check:** the three times are different, and `TZ` is empty in the shell. <small>→ [A Variable for One Command](#a-variable-for-one-command)</small>
+    </details>
 
-17. **Exit codes**:
-    1. run `ls ~/lab04` and print its exit code;
-    2. run `ls /nope` and print its exit code;
-    3. run `grep apple a.csv` and `grep pear a.csv`, and print the exit code after each of them;
-    4. run `echo $?` twice in a row.
+12. **Exit codes**: Find out how a command tells the shell whether it succeeded.
+    <small>→ [Special Parameters](#special-parameters---and-)</small>
 
-    **Check:** `ls` has the exit code `0`, then `2`; `grep` has `0` when it finds the text and `1` when it does not;
-    the second `echo $?` always prints `0`. <small>→ [Special Parameters](#special-parameters---and-)</small>
+    1. run `ls ~/lab04`, then `ls /nope`, and print the exit code after each of them;
+    2. run `grep apple a.csv` and `grep pear a.csv`, and print the exit code after each of them;
+    3. run `echo $?` twice in a row.
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. `0`, then `2`.
+    2. `0` when `grep` finds the text, `1` when it does not.
+    3. The second `echo $?` always prints `0`.
+
+    </details>
 
 **The command line**
 
-18. **The words of a command**: Use `printf '[%s]\n'` to see the words that the shell gives to a command:
-    1. `printf '[%s]\n' one two   three`;
-    2. `printf '[%s]\n' "one two   three"`;
-    3. `printf '[%s]\n' ~ "~" '$HOME' "$HOME"`.
+13. **Words and quotes**: See the words that the shell gives to a command, and protect a `$` from the shell.
+    <small>→ [The Command Line](#the-command-line) · [Quoting and Escaping](#quoting-and-escaping)</small>
 
-    **Check:** the first line gives 3 words, the second one only 1, with the spaces kept; `~` and `"$HOME"` become
-    `/home/student`, `"~"` and `'$HOME'` stay as they are. <small>→ [The Command Line](#the-command-line) · [Quoting and Escaping](#quoting-and-escaping)</small>
+    1. run `printf '[%s]\n' one two   three`, then the same with the three words between double quotes;
+    2. run `printf '[%s]\n' ~ "~" '$HOME' "$HOME"`;
+    3. set `NAME="Alice   Smith"`, and print the text `$NAME is Alice   Smith` with a single `echo` and **one** pair
+       of double quotes;
+    4. print `The price is $5`, first with double quotes and nothing else, then in a way that works.
 
-19. **Quotes and variables**:
-    1. set `NAME="Alice   Smith"`;
-    2. print it with `echo`, without quotes, between double quotes and between single quotes;
-    3. print the text `$NAME is Alice   Smith` with a single `echo` and **one** pair of double quotes.
+    <details className="reveal">
+    <summary>Hint</summary>
 
-    **Check:** without quotes, the three spaces become one; between double quotes they are kept; between single quotes
-    `echo` prints `$NAME`; the last `echo` prints `$NAME is Alice   Smith`, with the three spaces. <small>→ [Quoting and Escaping](#quoting-and-escaping)</small>
+    The table of [Quoting and Escaping](#quoting-and-escaping).
 
-20. **A dollar sign**: Print the text `The price is $5` with `echo`:
-    1. first with double quotes and nothing else, and see what goes wrong;
-    2. with single quotes;
-    3. with a `\` and no quotes;
-    4. with double quotes and a `\`.
+    </details>
 
-    **Check:** step 1 prints `The price is`: the shell replaced `$5` with nothing. `$5` is the fifth **positional
-    parameter**, a parameter given to a script, and it is empty in your shell. Single quotes and `\` turn off the
-    meaning of `$`, so steps 2, 3 and 4 print `The price is $5`. <small>→ [Quoting and Escaping](#quoting-and-escaping)</small>
+    <details className="reveal">
+    <summary>Check</summary>
 
-21. **Globs**: Go to `~/lab04/glob` and, with `echo`, print:
-    1. all the `.png` files;
-    2. the photos with a single digit after `photo`;
-    3. the photos whose name does **not** have a digit after `photo`;
-    4. all the files whose name has exactly 8 characters (count the extension too);
-    5. all the `.pdf` files;
-    6. the names `photo7.png` and `photo8.png`, with `{...}`.
+    1. 3 words, then 1 word with the spaces kept.
+    2. `[/home/student]`, `[~]`, `[$HOME]`, `[/home/student]`.
+    3. `echo "\$NAME is $NAME"`.
+    4. `The price is`, then `The price is $5` with `'...'`, with `\$` or with `"... \$5"`.
 
-    **Check:** `photoA.png` is in the first and the third list, not in the second one; the fourth list is `todo.txt`;
-    the fifth `echo` prints `*.pdf`, because no file matches; the last one prints both names, even if the files do not
-    exist. <small>→ [Globbing](#globbing)</small>
+    **Why:** `$5` is the fifth **positional parameter**, a parameter given to a script; it is empty in your shell.
 
-22. **Built-in or external**:
-    1. find out with `type` what `cd`, `ls`, `sort`, `type` and `sleep` are;
-    2. show all the meanings of `kill` and of `echo`;
-    3. print the `PATH`, and find in which of its directories `sort` is.
+    </details>
 
-    **Check:** `cd` and `type` are built in, `ls` is an alias, `sort` and `sleep` are in `/usr/bin`; `kill` and `echo`
-    are built in, and also exist as programs in `/usr/bin`. For a program you already ran, `type` says `hashed`, for
-    example `sleep is hashed (/usr/bin/sleep)`: the shell remembers where it found it. <small>→ [Built-in and External Commands](#built-in-and-external-commands) · [The `PATH` Search](#the-path-search)</small>
+14. **Globs**: Select files by their names, in `~/lab04/glob`.
+    <small>→ [Globbing](#globbing)</small>
 
-23. **Command not found**:
-    1. run `sl` (a typo of `ls`), and print the exit code;
-    2. find out with `type` whether `sl` exists;
-    3. run `/usr/bin/nope`, and print the exit code.
+    1. print all the `.png` files, then the photos with one digit after `photo`, then those **without** a digit;
+    2. print all the files whose name has exactly 8 characters (count the extension too);
+    3. print all the `.pdf` files;
+    4. print the names `photo7.png` and `photo8.png`, with `{...}`.
 
-    **Check:** the shell searched all the directories of `PATH` and found no `sl`: the exit code is `127`, the code of
-    the shell for _command not found_; `/usr/bin/nope` is a path that does not exist, and its exit code is `127` too.
-    If the shell offers to install a package for `sl`, answer `N`. <small>→ [The `PATH` Search](#the-path-search) · [Special Parameters](#special-parameters---and-)</small>
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. `photoA.png` is in the first and the third list, not in the second one.
+    2. `todo.txt`.
+    3. `*.pdf`: no file matches, so `echo` received the glob as it is.
+    4. Both names, even if the files do not exist.
+
+    </details>
+
+15. **Built-in, external or missing**: Find out what each command is, and what the shell does when it finds nothing.
+    <small>→ [Built-in and External Commands](#built-in-and-external-commands) · [The `PATH` Search](#the-path-search)</small>
+
+    1. find out what `cd`, `ls`, `sort`, `type` and `sleep` are, and all the meanings of `kill` and `echo`;
+    2. find in which directory of `PATH` the program `sort` is;
+    3. run `sl` (a typo of `ls`) and `/usr/bin/nope`, and print the exit code after each of them.
+
+    <details className="reveal">
+    <summary>Hint</summary>
+
+    `help type`: the option `-a`. If the shell offers to install a package for `sl`, answer `N`.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. `cd` and `type` are built in, `ls` is an alias, `sort` and `sleep` are in `/usr/bin`; `kill` and `echo` are
+       built in, and also exist in `/usr/bin`.
+    2. `/usr/bin`; `type sort` may say `sort is hashed (/usr/bin/sort)`: the shell remembers where it found it.
+    3. `127` both times: `sl` is not in any directory of `PATH`, and `/usr/bin/nope` is a path that does not exist.
+
+    </details>
 
 ### 🏠 Going Further {/* #going-further */}
 
-24. **The terminal in ps**:
-    1. list the processes of the terminal with `ps`;
-    2. print the `0`, `1` and `2` file descriptors of the shell, from `/proc/$$/fd`.
+Each exercise starts with its **goal**: the result to reach, or what to find out. At the end, check the goal itself,
+not only that each command worked. The exercises use the files of `~/lab04` from the First Steps; if you changed or
+deleted one of them, run the commands of exercise 1 again.
 
-    **Check:** the `TTY` column of `ps` and the three links in `/proc/$$/fd` show the same pseudo terminal as `tty`. <small>→ [Terminal Emulators](#terminal-emulators) · [The `/proc` File System](/docs/labs/03#the-proc-file-system)</small>
+**Terminals and signals**
 
-25. **Names and numbers**:
-    1. in the second terminal, run `sleep 1000`;
-    2. in the first terminal, end it with `kill`, giving the signal `SIGTERM` by its **number**;
-    3. run `sleep 1000` again and end it, giving `SIGTERM` by its **name**, with the `SIG` in front.
+16. **The terminal in ps**: Find the pseudo terminal of your shell in three places.
+    <small>→ [Terminal Emulators](#terminal-emulators) · [The `/proc` File System](/docs/labs/03#the-proc-file-system)</small>
 
-    **Check:** both times the second terminal prints `Terminated`: `kill -15`, `kill -TERM` and `kill -SIGTERM` send
-    the same signal. <small>→ [Sending a Signal](#sending-a-signal-kill)</small>
+    1. list the processes of the terminal;
+    2. print where the `0`, `1` and `2` file descriptors of the shell point to, from `/proc/$$/fd`.
 
-26. **End a process**:
-    1. in the second terminal, run `sleep 1000`;
-    2. in the first terminal, end it with `kill` and its default signal;
-    3. run `sleep 1000` again, and end it with `SIGKILL`.
+    <details className="reveal">
+    <summary>Check</summary>
 
-    **Check:** the second terminal prints `Terminated` the first time and `Killed` the second time. <small>→ [Sending a Signal](#sending-a-signal-kill)</small>
+    1. The `TTY` column shows the same pseudo terminal as `tty`, for example `pts/0`.
+    2. All three point to `/dev/pts/0`.
 
-27. **SIGINT from kill**:
-    1. in the second terminal, run `bash stubborn.sh`;
-    2. in the first terminal, find the PID of the script (look for `stubborn` with `pgrep -f`);
-    3. send it `SIGINT` with `kill`;
-    4. end it with `SIGTERM`.
+    </details>
 
-    **Check:** `SIGINT` sent with `kill` has the same effect as <kbd>Ctrl</kbd>+<kbd>C</kbd>: the message appears in the
-    second terminal; `SIGTERM` ends the script, because it has no handler for it. <small>→ [Sending a Signal](#sending-a-signal-kill) · [Handling a Signal](#handling-a-signal-trap)</small>
+17. **Names and numbers**: Send the same signal in three ways, then one that cannot be handled.
+    <small>→ [Sending a Signal](#sending-a-signal-kill)</small>
 
-28. **Leave an editor for a moment**:
-    1. open `stubborn.sh` with `nano`;
-    2. stop `nano` with <kbd>Ctrl</kbd>+<kbd>Z</kbd> (if it does not stop, press <kbd>Ctrl</kbd>+<kbd>T</kbd>, then
-       <kbd>Ctrl</kbd>+<kbd>Z</kbd>), and run `ls`;
-    3. go back to `nano`, and quit it;
-    4. do the same with `less stubborn.sh`.
+    1. run `sleep 1000` in the second terminal, and end it from the first one, giving `SIGTERM` by its **number**;
+    2. do it again, giving `SIGTERM` by its **name**, with the `SIG` in front;
+    3. do it again with `SIGKILL`.
 
-    **Check:** `nano` and `less` come back exactly as you left them. <small>→ [Stopping and Continuing](#stopping-and-continuing-fg-and-bg)</small>
+    <details className="reveal">
+    <summary>Check</summary>
 
-29. **A job that reads**:
-    1. start `cat` in the background;
-    2. list the jobs;
-    3. bring it to the foreground, type two lines, and end its input.
+    1. `kill -15 <PID>`: the second terminal prints `Terminated`.
+    2. `kill -SIGTERM <PID>`: `Terminated` again.
+    3. `kill -KILL <PID>`: `Killed`.
 
-    **Check:** `cat` is `Stopped` right away; in the foreground it prints back every line you type, and
-    <kbd>Ctrl</kbd>+<kbd>D</kbd> ends it. <small>→ [Jobs That Read the Keyboard](#jobs-that-read-the-keyboard)</small>
+    </details>
 
-30. **A job with its own output**:
-    1. search the whole file system for files named `passwd` with `find`, in the background, with the output in
-       `found.txt` and the errors thrown away;
-    2. run `jobs` until the job is `Done`;
-    3. print `found.txt`.
+18. **SIGINT from kill**: Send the signal of <kbd>Ctrl</kbd>+<kbd>C</kbd> without the keyboard.
+    <small>→ [Sending a Signal](#sending-a-signal-kill) · [Handling a Signal](#handling-a-signal-trap)</small>
 
-    **Check:** nothing from `find` appears in the terminal, and `found.txt` has `/etc/passwd`. <small>→ [Starting a Job](#starting-a-job-) · [Special Files](/docs/labs/03#special-files)</small>
+    1. run `bash stubborn.sh` in the second terminal;
+    2. in the first terminal, find the PID of the script, and send it `SIGINT`;
+    3. end it with `SIGTERM`.
 
-31. **Jobs belong to a shell**:
+    <details className="reveal">
+    <summary>Hint</summary>
+
+    `man pgrep`: the option `-f` matches the whole command line, so it finds `stubborn`.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    2. `No interruptions please` appears in the second terminal, as after <kbd>Ctrl</kbd>+<kbd>C</kbd>.
+    3. The script ends: it has no handler for `SIGTERM`.
+
+    </details>
+
+**Jobs**
+
+19. **Leave an editor for a moment**: You are editing a file and need to run a command: leave the editor without
+    closing it.
+    <small>→ [Stopping and Continuing](#stopping-and-continuing-fg-and-bg)</small>
+
+    1. open `stubborn.sh` with `nano`, stop it with the keyboard, and run `ls`;
+    2. go back to `nano`, and quit it;
+    3. do the same with `less stubborn.sh`.
+
+    <details className="reveal">
+    <summary>Hint</summary>
+
+    If <kbd>Ctrl</kbd>+<kbd>Z</kbd> does not stop `nano`, press <kbd>Ctrl</kbd>+<kbd>T</kbd>, then
+    <kbd>Ctrl</kbd>+<kbd>Z</kbd>.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    2. `fg`: `nano` comes back exactly as you left it.
+    3. The same for `less`.
+
+    </details>
+
+20. **Jobs and the terminal**: Find out what happens to a job that reads the keyboard, and keep the output of a job
+    out of your way.
+    <small>→ [Jobs That Read the Keyboard](#jobs-that-read-the-keyboard) · [Starting a Job](#starting-a-job-)</small>
+
+    1. start `cat` in the background, and list the jobs;
+    2. bring it to the foreground, type two lines, and end its input;
+    3. search the whole file system for files named `passwd`, in the background, with the output in `found.txt` and
+       the errors thrown away;
+    4. run `jobs` until the job is `Done`, then print `found.txt`.
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. `cat` is `Stopped` right away.
+    2. `cat` prints back every line, and <kbd>Ctrl</kbd>+<kbd>D</kbd> ends it.
+    3. `find / -name passwd > found.txt 2> /dev/null &`: nothing appears in the terminal.
+    4. `found.txt` has `/etc/passwd`.
+
+    </details>
+
+21. **Jobs belong to a shell**: End a job of another terminal.
+    <small>→ [Starting a Job](#starting-a-job-)</small>
+
     1. in the second terminal, start `sleep 600` in the background;
     2. in the first terminal, list the jobs;
-    3. in the first terminal, find the PID of `sleep 600` with `pgrep -f 'sleep 600'`, and end it.
+    3. in the first terminal, end `sleep 600`.
 
-    **Check:** `jobs` prints nothing in the first terminal: every shell has only its own jobs. `kill %1` does not work
-    there, but `kill <PID>` does, and the second terminal prints `Terminated` after its next command. <small>→ [Starting a Job](#starting-a-job-)</small>
+    <details className="reveal">
+    <summary>Check</summary>
 
-32. **One key, the whole group**:
+    2. `jobs` prints nothing: every shell has only its own jobs.
+    3. `kill %1` does not work there, but `kill <PID>` does (find it with `pgrep -f 'sleep 600'`); the second
+       terminal prints `Terminated` after its next command.
+
+    </details>
+
+**Sessions and priority**
+
+22. **One key, the whole group**: Find out who receives the signal of <kbd>Ctrl</kbd>+<kbd>C</kbd> in a pipe.
+    <small>→ [Sessions and Process Groups](#sessions-and-process-groups)</small>
+
     1. run `sleep 100 | sleep 200` in the second terminal;
-    2. in the first terminal, list the two processes with `pgrep -a sleep`;
+    2. in the first terminal, list the two processes;
     3. press <kbd>Ctrl</kbd>+<kbd>C</kbd> in the second terminal, and list them again.
 
-    **Check:** both `sleep` processes ended at the same time: the signal reached the whole foreground group. <small>→ [Sessions and Process Groups](#sessions-and-process-groups)</small>
+    <details className="reveal">
+    <summary>Check</summary>
 
-33. **Spaces around `=`**:
-    1. run `GREETING = hello`;
-    2. run `GREETING=good morning`;
-    3. set `GREETING` to `good morning` correctly, and print it.
+    3. `pgrep -a sleep` prints nothing: both processes ended at the same time.
 
-    **Check:** the first command is `command not found` for `GREETING`, the second one for `morning`, because the
-    shell ran `morning` with `GREETING=good` in its environment. <small>→ [Shell Variables and `export`](#shell-variables-and-export)</small>
+    **Why:** the keys send the signal to the whole foreground process group.
 
-34. **The previous directory**:
-    1. go to `/etc`, then to `~/lab04`;
-    2. print `PWD` and `OLDPWD`;
-    3. run `cd -`, and print them again.
+    </details>
 
-    **Check:** `cd -` takes you back to `/etc`, and the two variables swap their values. <small>→ [Variables Defined by the System](#variables-defined-by-the-system)</small>
+23. **A session in text mode**: Find who leads the session of a virtual terminal, and who started it.
+    <small>→ [Virtual Terminals](#virtual-terminals) · [Sessions and Process Groups](#sessions-and-process-groups)</small>
 
-35. **Inherited by the children**:
-    1. export the variable `LEVEL` with the value `1`;
-    2. start a new `bash` (just type `bash`), print `LEVEL`, and set it to `2`;
-    3. leave the child with `exit`, and print `LEVEL` again.
+    1. log in on `/dev/tty3`, and start `sleep 1000 &`;
+    2. go back to Sway, and list the processes of that terminal with `ps -t tty3 -o pid,ppid,sid,stat,comm`;
+    3. find the session leader of `tty3`, and its parent;
+    4. go back to `tty3`, end `sleep`, and log out.
 
-    **Check:** the child printed `1`, received from its parent; after `exit`, the parent still has `1`: the child
-    changed only its own copy. <small>→ [Shell Variables and `export`](#shell-variables-and-export)</small>
+    <details className="reveal">
+    <summary>Check</summary>
 
-36. **The PID of the shell**:
-    1. print the PID of your shell with `$$`, and compare it with the line of `bash` printed by `ps`;
-    2. start a new `bash` (type `bash`), and print `$$` and `ps` again;
-    3. leave it with `exit`, and print `$$` once more.
+    3. `bash` is the session leader: it has `s` in `STAT`, and its PID is the `SID` of `sleep`; its parent is `login`,
+       which checked your password and started it.
 
-    **Check:** inside the new `bash`, `$$` is a different number, and `ps` shows two `bash` processes; after `exit`,
-    `$$` is the first number again. <small>→ [Special Parameters](#special-parameters---and-)</small>
+    </details>
 
-37. **The environment from /proc**:
+24. **Forgot to be nice**: You started a long computation without `nice`, and now it slows down everything else.
+    <small>→ [Process Priority](#process-priority-nice-and-renice)</small>
+
+    1. start `taskset -c 0 yes > /dev/null` twice in the background;
+    2. watch both with `top` for a few seconds, then quit it;
+    3. make the first one as nice as possible, **without** stopping it, and watch both with `top` again;
+    4. end both jobs with **one** `kill`.
+
+    <details className="reveal">
+    <summary>Hint</summary>
+
+    `top -p <PID1>,<PID2>`; <kbd>q</kbd> quits `top`.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    2. Both have `NI` `0` and about `50` `%CPU`.
+    3. `renice -n 19 -p <PID1>`: the first one has `NI` `19` and only about `2` `%CPU`, the other one about `98`;
+       `PR` went from `20` to `39`.
+    4. `kill %1 %2`.
+
+    **Why:** `PR` is the priority that the kernel computes from the niceness: `20` + the niceness.
+
+    </details>
+
+**Variables**
+
+25. **Read and set variables**: Use variables in a command, and set one the right way.
+    <small>→ [Environment Variables](#environment-variables) · [Shell Variables and `export`](#shell-variables-and-export)</small>
+
+    1. print `HOME`, `USER` and `SHELL`, and count the environment variables;
+    2. print the sentence `I am student and I live in /home/student` with `echo` and the variables `USER` and `HOME`;
+    3. run `GREETING = hello`, then `GREETING=good morning`;
+    4. set `GREETING` to `good morning` correctly, and print it.
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. `printenv HOME USER SHELL`; `printenv | wc -l` prints a few dozen.
+    2. `echo "I am $USER and I live in $HOME"`.
+    3. `bash: GREETING: command not found`, then `bash: morning: command not found`.
+    4. `GREETING="good morning"`.
+
+    **Why:** in step 3, the second command ran `morning`, with `GREETING=good` only in its environment.
+
+    </details>
+
+26. **Variables of the system**: See two variables that the shell keeps up to date, and change your prompt.
+    <small>→ [Variables Defined by the System](#variables-defined-by-the-system)</small>
+
+    1. go to `/etc`, then to `~/lab04`; print `PWD` and `OLDPWD`;
+    2. run `cd -`, and print them again;
+    3. set `PS1` so that the prompt shows the user, the path of the current directory (with `~` for your home
+       directory) and the `$`;
+    4. check whether `PS1` is an environment variable, then close the terminal.
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. `/home/student/lab04` and `/etc`.
+    2. `cd -` takes you back to `/etc`, and the two values swap.
+    3. `PS1='\u \w \$ '`: the prompt changes right away.
+    4. `printenv PS1` prints nothing: it is a shell variable. The new terminal has the old prompt.
+
+    </details>
+
+27. **A child shell**: Find out what a child shell receives from its parent, and what it can change.
+    <small>→ [Shell Variables and `export`](#shell-variables-and-export) · [Special Parameters](#special-parameters---and-)</small>
+
+    1. export the variable `LEVEL` with the value `1`, and print `$$`;
+    2. start a new `bash` (just type `bash`); print `LEVEL` and `$$`, set `LEVEL` to `2`, and run `ps`;
+    3. leave the child with `exit`, and print `LEVEL` and `$$` again.
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    2. The child prints `1` and another PID; `ps` shows two `bash` processes.
+    3. `1` and the first PID again: the child changed only its own copy.
+
+    </details>
+
+28. **The environment from /proc**: Read the environment of another process.
+    <small>→ [A Variable for One Command](#a-variable-for-one-command) · [The `/proc` File System](/docs/labs/03#the-proc-file-system)</small>
+
     1. in the second terminal, run `MESSAGE=secret sleep 1000`;
-    2. in the first terminal, find the PID of `sleep` and show its environment from `/proc/<PID>/environ`, with the
-       `\0` bytes replaced by new lines (look in `man tr` for how to replace a character), keeping only the line of
-       `MESSAGE`;
+    2. in the first terminal, print the line of `MESSAGE` from `/proc/<PID>/environ` of `sleep`;
     3. look for `MESSAGE` in the environment of the second shell in the same way.
 
-    **Check:** `sleep` has `MESSAGE=secret`, the shell of the second terminal does not. `/proc/<PID>/environ` shows the
-    environment that a process received when it **started**: a variable that the shell exports later does not appear
-    there. <small>→ [A Variable for One Command](#a-variable-for-one-command) · [The `/proc` File System](/docs/labs/03#the-proc-file-system)</small>
+    <details className="reveal">
+    <summary>Hint</summary>
 
-38. **The language of the messages**:
+    The variables in `environ` are separated by `\0` bytes: `man tr`, search for how to replace a character.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    2. `tr '\0' '\n' < /proc/<PID>/environ | grep MESSAGE` prints `MESSAGE=secret`.
+    3. Nothing: the shell does not have it.
+
+    **Why:** `environ` shows the environment that a process received when it **started**.
+
+    </details>
+
+29. **The language of the messages**: Change the language of one command.
+    <small>→ [A Variable for One Command](#a-variable-for-one-command)</small>
+
     1. run `ls /nope` with `LANG` set to `ro_RO.UTF-8` only for `ls`;
-    2. sort `my list.txt` with `sort` (the name has a space), then with `LANG=C` only for `sort`.
+    2. print `LANG`, then sort `my list.txt` (the name has a space);
+    3. sort it again, with `LANG=C` only for `sort`.
 
-    **Check:** the error is in Romanian (if the language is installed); `sort` prints `apple`, `Banana`, `cherry`, but
-    with `LANG=C` it prints `Banana` first: it compares the bytes, and all the upper case letters come before the lower
-    case ones. <small>→ [A Variable for One Command](#a-variable-for-one-command)</small>
+    <details className="reveal">
+    <summary>Check</summary>
 
-39. **A new prompt**:
-    1. set `PS1` so that the prompt shows the user, the path of the current directory (with `~` for your home
-       directory) and the `$` (see the tip in [Variables Defined by the System](#variables-defined-by-the-system));
-    2. go to `~/lab04/glob`;
-    3. check whether `PS1` is an environment variable.
+    1. `ls: nu se poate accesa '/nope': ...`, if the Romanian language is installed.
+    2. With a language such as `en_US.UTF-8`: `apple`, `Banana`, `cherry` (with `C.UTF-8`, as in step 3).
+    3. `Banana`, `apple`, `cherry`.
 
-    **Check:** the prompt changes right away and shows `~/lab04/glob`; `printenv PS1` prints nothing: it is a shell
-    variable. Close the terminal to get the old prompt back. <small>→ [Variables Defined by the System](#variables-defined-by-the-system)</small>
+    **Why:** `LANG=C` compares the bytes, and all the upper case letters come before the lower case ones.
 
-40. **Split a command line**: Without running it, write the words that `sort` receives, and where its output and its
+    </details>
+
+**The command line**
+
+30. **Split a command line**: Without running it, write the words that `sort` receives, and where its output and its
     errors go, for:
 
     ```bash
     LANG=C sort -r "$HOME/my notes.txt" my\ list.txt *.csv > sorted.txt 2> errors.txt
     ```
 
-    then replace `sort` with `printf '[%s]\n'` and remove the `> sorted.txt` redirect, to check your answer.
+    Then replace `sort` with `printf '[%s]\n'` and remove the `> sorted.txt` redirect, to check your answer.
+    <small>→ [The Command Line](#the-command-line)</small>
 
-    **Check:** 5 words: `-r`, `/home/student/my notes.txt`, `my list.txt`, `a.csv` and `b.csv`. The output of `sort`
-    goes into `sorted.txt` and its errors into `errors.txt`; `LANG=C` is only in its environment. <small>→ [The Command Line](#the-command-line)</small>
+    <details className="reveal">
+    <summary>Check</summary>
 
-41. **Redirects anywhere**:
-    1. run `2> errors.txt ls > list.txt /nope .`;
-    2. print the two files;
-    3. write the same command with the redirects at the end.
+    5 words: `-r`, `/home/student/my notes.txt`, `my list.txt`, `a.csv` and `b.csv`. The output goes into
+    `sorted.txt` and the errors into `errors.txt`; `LANG=C` is only in the environment of `sort`.
 
-    **Check:** `list.txt` has the files of `~/lab04` and `errors.txt` the error for `/nope`, both times. <small>→ [The Order of Redirects](#the-order-of-redirects)</small>
+    </details>
 
-42. **The order of redirects**:
-    1. run `ls /nope . > all.txt 2>&1` and print `all.txt`;
-    2. run `ls /nope . 2>&1 > all.txt` and print `all.txt`.
+31. **Redirects anywhere, in order**: Put the redirects in other places, and find out when their order matters.
+    <small>→ [The Order of Redirects](#the-order-of-redirects)</small>
 
-    **Check:** the first time, both the list and the error are in the file; the second time, the error is on the
-    display, because `2` was copied from `1` before `1` changed. <small>→ [The Order of Redirects](#the-order-of-redirects)</small>
+    1. run `2> errors.txt ls > list.txt /nope .`, and print the two files;
+    2. write the same command with the redirects at the end;
+    3. run `ls /nope . > all.txt 2>&1` and print `all.txt`; then the same with `2>&1 > all.txt`.
 
-43. **Variables with spaces**:
-    1. set `FILE="my notes.txt"`;
-    2. run `cat $FILE`, then `cat "$FILE"`;
-    3. set `OPTS="-t, -k2 -n"` and sort `a.csv` and `b.csv` with `sort $OPTS`, then with `sort "$OPTS"`.
+    <details className="reveal">
+    <summary>Check</summary>
 
-    **Check:** `cat $FILE` looks for `my` and `notes.txt`; `cat "$FILE"` works. `sort $OPTS` receives three options
-    and sorts the lines by the number after the comma: `cherry,1`, `banana,3`, `apple,5`, `kiwi,7`. `sort "$OPTS"`
-    receives one word, so `-t` takes `, -k2 -n` as the separator: `sort: multi-character tab`. <small>→ [Quoting and Escaping](#quoting-and-escaping)</small>
+    1. `list.txt` has the files of `~/lab04`, `errors.txt` the error for `/nope`.
+    2. `ls /nope . > list.txt 2> errors.txt`: the same files.
+    3. The first time, both the list and the error are in the file; the second time, the error is on the display.
 
-44. **Special names**:
+    **Why:** `2>&1` copies where `1` goes **at that moment**.
+
+    </details>
+
+32. **Variables with spaces**: Find out why a variable needs double quotes.
+    <small>→ [Quoting and Escaping](#quoting-and-escaping)</small>
+
+    1. set `FILE="my notes.txt"`, and run `cat $FILE`, then `cat "$FILE"`;
+    2. set `OPTS="-t, -k2 -n"`, and sort `a.csv` and `b.csv` with `sort $OPTS`, then with `sort "$OPTS"`.
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. `cat $FILE` looks for `my` and `notes.txt`; `cat "$FILE"` works.
+    2. `sort $OPTS` receives three options and prints `cherry,1`, `banana,3`, `apple,5`, `kiwi,7`; `sort "$OPTS"`
+       receives one word, so `-t` takes `, -k2 -n` as the separator: `sort: multi-character tab`.
+
+    </details>
+
+33. **Special names**: Create and delete files whose names have special characters.
+    <small>→ [Quoting and Escaping](#quoting-and-escaping)</small>
+
     1. create the files `rock & roll.txt`, `it's mine.txt` and `$HOME.txt` with **one** `touch` command;
     2. list them with `ls`, then with `ls -N`;
     3. delete them with **one** `rm` command, this time using `\` instead of quotes.
 
-    **Check:** `ls` shows the names between quotes, only for display; `ls -N` shows exactly these three names, and
-    `$HOME.txt` is not `/home/student.txt`. `rm` deletes all three. <small>→ [Quoting and Escaping](#quoting-and-escaping)</small>
+    <details className="reveal">
+    <summary>Check</summary>
 
-45. **Names from braces**:
-    1. in `~/lab04`, create the directories `trips/2025` and `trips/2026` with one `mkdir -p` command and `{...}`;
-    2. create the files `jan.txt`, `feb.txt` and `mar.txt` in both directories, with one `touch` command;
+    2. `ls` shows the names between quotes, only for display; `ls -N` shows exactly the three names, and `$HOME.txt`
+       is not `/home/student.txt`.
+    3. `rm rock\ \&\ roll.txt it\'s\ mine.txt \$HOME.txt` deletes all three.
+
+    </details>
+
+34. **Names from braces**: Create a tree of directories and files with two commands.
+    <small>→ [Globbing](#globbing)</small>
+
+    1. in `~/lab04`, create `trips/2025` and `trips/2026` with one `mkdir -p` command and `{...}`;
+    2. create `jan.txt`, `feb.txt` and `mar.txt` in both directories, with one `touch` command;
     3. show the result with `tree trips`.
 
-    **Check:** `tree` shows two directories with three files each; check what the shell made of the words with
-    `echo trips/{2025,2026}/{jan,feb,mar}.txt`. <small>→ [Globbing](#globbing)</small>
+    <details className="reveal">
+    <summary>Check</summary>
 
-46. **More globs**: In `~/lab04/glob`:
-    1. print all the `.txt` files from `glob`, at any depth (turn `globstar` on first);
+    3. Two directories with three files each; `echo trips/{2025,2026}/{jan,feb,mar}.txt` shows the 6 words that the
+       shell made.
+
+    </details>
+
+35. **More globs**: Use the globs that go deeper, in `~/lab04/glob`.
+    <small>→ [Globbing](#globbing)</small>
+
+    1. print all the `.txt` files, at any depth;
     2. print only `photo1.png` and `photo2.png`, with one glob;
     3. create `photo4.png`, `photo5.png` and `photo6.png` with one `touch` and a `{...}` range;
-    4. print the hidden files of your home directory with `echo ~/.*`, and check whether the list has `.` and `..`;
-       find the `shopt` option that decides this in `man bash`.
+    4. print the hidden files of your home directory with `echo ~/.*`, and check whether the list has `.` and `..`.
 
-    **Check:** the first list has `docs/2026/exam.txt`, `docs/plan.txt`, `notes.txt` and `todo.txt`; `photo?.png` now
-    matches 7 files; `~/.*` has `.bashrc` and the other hidden files, but not `.` and `..`: the option `globskipdots`
-    is on by default since `bash` 5.2. <small>→ [Globbing](#globbing)</small>
+    <details className="reveal">
+    <summary>Hint</summary>
 
-47. **Glob or text**: In `~/lab04/glob`:
-    1. run `find . -name *.txt`;
-    2. run `find . -name "*.txt"`;
-    3. find out why the first one fails, using `printf '[%s]\n'` instead of `find`.
+    `man bash`: search for `globstar` and for `globskipdots`.
 
-    **Check:** without quotes, the shell replaced `*.txt` with `notes.txt todo.txt` before `find` started, so `find`
-    received the wrong parameters (`find: paths must precede expression`); with quotes, `find` received the pattern
-    and found all 4 files. <small>→ [Globbing](#globbing)</small>
+    </details>
 
-48. **Run a program from a directory**: In `~/lab04`:
-    1. run `hello`;
-    2. run it with a relative path, then with an absolute path;
-    3. go to `~/lab04/bin` and run it from there;
-    4. add `~/lab04/bin` at the **end** of `PATH`, go to your home directory and run `hello`.
+    <details className="reveal">
+    <summary>Check</summary>
 
-    **Check:** `hello` alone is `command not found`, but `bin/hello`, `/home/student/lab04/bin/hello` and, in `bin`,
-    `./hello` work; after the change of `PATH`, `hello` works from any directory, and `type hello` shows its path
-    (`hello is hashed (...)`, because you already ran it). <small>→ [The `PATH` Search](#the-path-search)</small>
+    1. After `shopt -s globstar`, `echo **/*.txt` prints `docs/2026/exam.txt`, `docs/plan.txt`, `notes.txt` and
+       `todo.txt`.
+    2. `photo[12].png`.
+    3. `touch photo{4..6}.png`: `photo?.png` now matches 7 files.
+    4. `.bashrc` and the other hidden files, but not `.` and `..`: `globskipdots` is on by default since `bash` 5.2.
 
-49. **A broken PATH**: Open a new terminal:
-    1. set `PATH` to `/tmp`, and run `ls`;
-    2. run `/usr/bin/ls`;
-    3. run `cd ~` and `echo $HOME`;
+    </details>
+
+36. **Glob or text**: Find out why a `find` without quotes fails, in `~/lab04/glob`.
+    <small>→ [Globbing](#globbing)</small>
+
+    1. run `find . -name *.txt`, then `find . -name "*.txt"`;
+    2. replace `find` with `printf '[%s]\n'` in the first command, to see what it received.
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. The first one prints `find: paths must precede expression`; the second one finds 4 files.
+    2. `[.]`, `[-name]`, `[notes.txt]`, `[todo.txt]`: the shell replaced the glob before `find` started.
+
+    </details>
+
+**Running a command**
+
+37. **Paths and PATH**: Run a program that is not in `PATH`, then break `PATH` on purpose.
+    <small>→ [The `PATH` Search](#the-path-search)</small>
+
+    1. in `~/lab04`, run `hello`, then run it with a relative path and with an absolute path;
+    2. go to `~/lab04/bin`, and run it from there;
+    3. add `~/lab04/bin` at the **end** of `PATH`, go to your home directory, run `hello`, and find out from where it
+       ran;
+    4. open a new terminal, set `PATH` to `/tmp`, and run `ls`, `/usr/bin/ls`, `cd ~` and `echo $HOME`; close it.
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. `command not found`, then `bin/hello` and `/home/student/lab04/bin/hello` print `Hello!`.
+    2. `./hello`.
+    3. `PATH="$PATH:$HOME/lab04/bin"`; `type hello` prints `hello is hashed (/home/student/lab04/bin/hello)`.
+    4. `ls` is `command not found`, but `/usr/bin/ls` works; `cd` and `echo` work too, because they are built in.
+
+    </details>
+
+38. **Your own bin**: Make `hello` work from any directory, in every new terminal.
+    <small>→ [The `PATH` Search](#the-path-search)</small>
+
+    1. create `~/.local/bin`, if it does not exist, and copy `bin/hello` there;
+    2. open a **new** terminal, run `hello` from your home directory, and find out from where it ran.
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    2. `type hello` prints `hello is hashed (/home/student/.local/bin/hello)`: on Fedora, this directory is already in
+       `PATH`.
+
+    </details>
+
+39. **Who wins**: Put your own `ls` and `echo` before the real ones, and find out which one the shell runs.
+    <small>→ [The `PATH` Search](#the-path-search)</small>
+
+    1. create the directory `~/lab04/first` with two programs, `ls` and `echo`, that print `Not the real ls!` and
+       `Not the real echo!`;
+    2. add `~/lab04/first` at the **beginning** of `PATH`;
+    3. run `ls`, `\ls`, `/usr/bin/ls` and `echo hi`, then `type -a ls` and `type -a echo`;
     4. close the terminal.
 
-    **Check:** `ls` is `command not found`, but `/usr/bin/ls` works, because it is a path; `cd` and `echo` still
-    work, because they are built in. <small>→ [The `PATH` Search](#the-path-search)</small>
+    <details className="reveal">
+    <summary>Hint</summary>
 
-50. **Your own bin**:
-    1. create `~/.local/bin`, if it does not exist, and copy `bin/hello` there;
-    2. open a **new** terminal and run `hello` from your home directory;
-    3. find out from where it was started.
+    Do as for `bin/hello` in exercise 1: `printf` with **single** quotes, then `chmod +x`.
 
-    **Check:** `type hello` prints `hello is hashed (/home/student/.local/bin/hello)`: on Fedora, this directory is
-    already in `PATH`. <small>→ [The `PATH` Search](#the-path-search)</small>
+    </details>
 
-51. **Who wins**:
-    1. create the directory `~/lab04/first` with two programs, `ls` and `echo`, that print `Not the real ls!` and
-       `Not the real echo!` (do as for `bin/hello` in exercise 1: `printf` with **single** quotes, then `chmod +x`);
-    2. add `~/lab04/first` at the **beginning** of `PATH`;
-    3. run `ls`, `\ls`, `/usr/bin/ls` and `echo hi`;
-    4. run `type -a ls` and `type -a echo`;
-    5. close the terminal.
+    <details className="reveal">
+    <summary>Check</summary>
 
-    **Check:** `ls` and `\ls` (which skips the alias) both print `Not the real ls!`: the alias only replaces the word
-    `ls` with `ls --color=auto`, and this `ls` is still searched in `PATH`, where `~/lab04/first` comes first.
-    `/usr/bin/ls` is a path, so there is no search. `echo hi` prints `hi`: a built-in command comes before the `PATH`
-    search. `type -a` lists the meanings in the order the shell tries them. <small>→ [The `PATH` Search](#the-path-search)</small>
+    3. `ls` and `\ls` (which skips the alias) print `Not the real ls!`; `/usr/bin/ls` lists the files; `echo hi` prints
+       `hi`. `type -a` lists the meanings in the order the shell tries them.
 
-### 📝 Challenges {/* #challenges */}
+    **Why:** the alias only replaces `ls` with `ls --color=auto`, and this `ls` is still searched in `PATH`; a built-in
+    command comes before the `PATH` search.
 
-52. **Ignore and restore**:
-    1. edit `stubborn.sh` so that it also **ignores** `SIGTERM`;
-    2. run it in the second terminal, and try to end it from the first terminal with `kill`, then with `kill -KILL`;
-    3. in your shell, make `SIGINT` print `Not now`, press <kbd>Ctrl</kbd>+<kbd>C</kbd> at the prompt, then go back to
-       the default action.
+    </details>
 
-    **Check:** `kill` does nothing to the script, `kill -KILL` ends it; `trap -p` shows the handler of your shell
-    before you remove it. <small>→ [Handling a Signal](#handling-a-signal-trap)</small>
+40. **Your own alias**: Make `lt` list the files of a directory, the newest first, in every new terminal.
+    <small>→ [Built-in and External Commands](#built-in-and-external-commands)</small>
 
-53. **Kill the shell**:
-    1. open a new terminal, and start `sleep 1000 &` and `sleep 2000 &` in it;
-    2. print the PID of this shell;
-    3. from another terminal, end this shell with `SIGKILL`;
-    4. list the processes of the session of the killed shell (look in `man ps` for the option that selects a session),
-       with the columns `pid`, `ppid`, `sid`, `tty` and `comm`;
-    5. end the two `sleep` processes.
-
-    **Check:** the window closed, but both `sleep` processes are still running, without a terminal; their new parent is
-    PID `1`, or a process that adopts orphans, like `systemd --user`. The shell could not send `SIGHUP` to them. <small>→ [Closing the Terminal](#closing-the-terminal-sighup-and-nohup)</small>
-
-54. **A session in text mode**:
-    1. log in on `/dev/tty3` (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F3</kbd>) and start `sleep 1000 &`;
-    2. go back to Sway, and list the processes of that terminal with `ps -t tty3 -o pid,ppid,sid,stat,comm`;
-    3. find the session leader of `tty3`, and its parent;
-    4. go back to `tty3`, end `sleep`, and log out.
-
-    **Check:** `bash` is the session leader: it has `s` in `STAT`, and its PID is the `SID` of `sleep`; its parent is
-    `login`, which checked your password and started it. <small>→ [Virtual Terminals](#virtual-terminals) · [Sessions and Process Groups](#sessions-and-process-groups)</small>
-
-55. **Why cd is built in**: Fedora also has a program called `cd`, in `/usr/bin`.
-    1. find it with `type -a cd`;
-    2. go to your home directory, run `/usr/bin/cd /tmp`, and print the current directory;
-    3. explain what happened.
-
-    **Check:** the current directory is still your home directory: `/usr/bin/cd` ran as a child process and changed
-    only its own current directory, then ended. <small>→ [Built-in and External Commands](#built-in-and-external-commands)</small>
-
-56. **Your own alias**:
     1. add the line `alias lt='ls -lt'` at the end of `~/.bashrc`, with `nano`;
     2. run `lt` in the same terminal, then in a **new** terminal;
-    3. in the old terminal, run `source ~/.bashrc`, and try `lt` again;
-    4. find out with `type` what `lt` is.
+    3. in the old terminal, run `source ~/.bashrc`, and try `lt` again; find out with `type` what `lt` is.
 
-    **Check:** in the old terminal, `lt` is `command not found` at first: `bash` reads `~/.bashrc` only when it starts,
-    or when you ask it to with `source`; in the new terminal, and after `source`, `lt` lists the files, the newest
-    first, and `type` prints ``lt is aliased to `ls -lt'``. <small>→ [Built-in and External Commands](#built-in-and-external-commands)</small>
+    <details className="reveal">
+    <summary>Check</summary>
 
-57. **An empty environment**: Look in `man env` for the option that starts a command with an **empty** environment.
-    1. run `env` with this option, followed by `bash -c 'echo "[$HOME] [$PATH]"'`;
-    2. run `env` with this option, followed by `bash -c 'ls'`;
-    3. run `env` with this option, followed by `TZ=Asia/Tokyo /usr/bin/date`.
+    2. `command not found` in the old terminal; the new terminal lists the files, the newest first.
+    3. `lt` works; `type lt` prints ``lt is aliased to `ls -lt'``.
 
-    **Check:** `HOME` is empty, `PATH` has a default value that `bash` sets by itself, so `ls` still works; `date`
-    prints the time in Tokyo: the only variable it received is `TZ`. <small>→ [Environment Variables](#environment-variables)</small>
+    **Why:** `bash` reads `~/.bashrc` only when it starts, or when you ask it with `source`.
 
-58. **Background PIDs**:
-    1. start `sleep 300 | sleep 400` in the background;
-    2. print `$!`, and list the jobs with their PIDs;
-    3. end the whole job with one `kill`, using the job ID.
+    </details>
 
-    **Check:** `$!` is the PID of `sleep 400`, the last process of the pipe; `jobs -l` shows both PIDs; `kill %1` ends
-    both processes, because it sends the signal to the whole process group. <small>→ [Starting a Job](#starting-a-job-) · [Sessions and Process Groups](#sessions-and-process-groups)</small>
+**Clean up**
 
-59. **Count with globs**: Go to `/usr/bin` and, without `ls` or `find`, using only a glob:
-    1. print, one per line, the programs whose name starts with `g` and has exactly 4 characters (use
-       `printf '%s\n'`);
-    2. count them, in the same command line;
-    3. do the same for the programs whose name ends with a digit;
-    4. go back to `~/lab04`.
+41. **Clean up**: Remove everything that the exercises created outside the files of exercise 1.
+    <small>→ [Managing Files](/docs/labs/02#managing-files)</small>
 
-    **Check:** the first count is the same as `find /usr/bin -maxdepth 1 -name 'g???' | wc -l`; the first list has
-    `gzip` and `grep`, and the third one has `python3`. <small>→ [Globbing](#globbing) · [Pipes](/docs/labs/03#pipes-)</small>
-
-60. **Another shell**:
-    1. install `zsh` with `sudo dnf install zsh`, and start it by typing `zsh` (if it shows a configuration menu, press
-       <kbd>q</kbd>);
-    2. in `~/lab04/glob`, run `echo *.pdf` and `echo docs/**/*.txt`;
-    3. set `NAME="Alice   Smith"` and run `printf '[%s]\n' $NAME`;
-    4. leave `zsh` with `exit`, open a **new** terminal (so that `globstar` is off), go to `~/lab04/glob`, set `NAME`
-       again and run the same three commands in `bash`.
-
-    **Check:** `zsh` prints `zsh: no matches found: *.pdf` and does not run `echo`; it understands `**` without any
-    option, and it does **not** split `$NAME` into words. `bash` prints `*.pdf`, only `docs/2026/exam.txt` (without
-    `globstar`, `**` is `*`), and two words. <small>→ [Globbing](#globbing) · [Quoting and Escaping](#quoting-and-escaping)</small>
-
-61. **The exit code of a signal**:
-    1. run `sleep 100`, stop it with <kbd>Ctrl</kbd>+<kbd>C</kbd>, and print the exit code;
-    2. do the same with <kbd>Ctrl</kbd>+<kbd>\\</kbd>;
-    3. run `bash -c 'kill -KILL $$'` (a shell that sends `SIGKILL` to itself) and print the exit code.
-
-    **Check:** the exit codes are `130`, `131` and `137`: a process ended by a signal has the exit code `128` + the
-    number of the signal (`2`, `3` and `9`). <small>→ [Special Parameters](#special-parameters---and-) · [Signals](#signals)</small>
-
-62. **Clean up**:
-    1. end all your `sleep` processes with **one** command (look in `man pkill` for how to match the exact name);
+    1. end all your `sleep` and `yes` processes with **one** command;
     2. delete `~/.local/bin/hello`, `~/lab04/first`, `~/lab04/trips`, `glob/photo4.png`, `glob/photo5.png`,
        `glob/photo6.png`, `found.txt`, `list.txt`, `errors.txt`, `all.txt` and `sorted.txt` with one `rm` command,
        without errors for the ones that do not exist (use `{...}` for the photos);
     3. remove the `lt` alias from the end of `~/.bashrc`, with `nano`.
 
-    **Check:** `pgrep sleep` prints nothing, `ls ~/lab04` shows only the files from exercise 1, and `ls ~/lab04/glob`
-    shows the same 7 names as before exercise 46. <small>→ [Managing Files](/docs/labs/02#managing-files)</small>
+    <details className="reveal">
+    <summary>Hint</summary>
+
+    `man pkill`: search for how to match the exact name; `man rm`: the options `-r` and `-f`.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. `pkill -x 'sleep|yes'`: `pgrep -x 'sleep|yes'` prints nothing.
+    2. `ls ~/lab04` shows only the files from exercise 1, and `ls ~/lab04/glob` shows 8 names: `docs` and 7 files.
+
+    </details>
+
+### 📝 Challenges {/* #challenges */}
+
+These exercises are like the ones at the exam. Each one gives you a **result** to reach, but not the steps: you decide
+the commands. Each one ends with the **Check** that will be used to grade it.
+
+All the challenges start from the same setup, the one you will find at the exam: the folder `~/exam`, with a script
+that handles `SIGINT` and a folder of files for the globs. Copy and run these commands before the first challenge;
+run them again to get the original files back:
+
+```bash
+mkdir -p ~/exam/glob/docs/2026
+cd ~/exam
+cat > stubborn.sh << 'EOF'
+#!/bin/bash
+trap 'echo "No interruptions please"' SIGINT
+while true; do
+    echo "working"
+    sleep 1
+done
+EOF
+cd ~/exam/glob
+touch notes.txt todo.txt report.md photo1.png photo2.png photo3.png photoA.png docs/plan.txt docs/2026/exam.txt
+cd ~/exam
+```
+
+At the end, remove everything with:
+
+```bash
+pkill -x sleep
+rm -rf ~/exam
+```
+
+42. **Ignore and restore**: Change `~/exam/stubborn.sh` so that `kill` with its default signal does nothing to it,
+    while `SIGKILL` still ends it. Then, in your own shell, make <kbd>Ctrl</kbd>+<kbd>C</kbd> at the prompt print
+    `Not now`, and go back to the default action.
+    <small>→ [Handling a Signal](#handling-a-signal-trap)</small>
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. After `bash stubborn.sh &` (redirect its output if it bothers you), `kill %1` does nothing: `jobs` still shows
+       it `Running`; `kill -KILL %1` ends it (`Killed`).
+    2. While the handler is set, `trap -p SIGINT` prints a line with the command that prints `Not now`, for example
+       `trap -- 'echo "Not now"' SIGINT`; after the restore, it prints nothing.
+
+    </details>
+
+43. **Kill the shell**: Show that the jobs of a shell keep running, without a terminal, when the shell is killed with
+    `SIGKILL`, using **one** `ps` that selects the session of the killed shell. Then end the jobs.
+    <small>→ [Closing the Terminal](#closing-the-terminal-sighup-and-nohup)</small>
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. In a new terminal, `echo $$`, `sleep 1000 &` and `sleep 2000 &`; from another terminal, `kill -KILL <PID>`: the
+       window closes.
+    2. `ps -s <PID> -o pid,ppid,sid,tty,comm` lists the two `sleep` processes, with `TT` `?` and a new parent (PID `1`
+       or `systemd --user`).
+    3. `kill` of their two PIDs, or `pkill -x sleep`: `pgrep -x sleep` prints nothing.
+
+    </details>
+
+44. **Why cd is built in**: Fedora also has a program called `cd`, in `/usr/bin`. Show, with commands, that it
+    cannot change the current directory of your shell, and explain why.
+    <small>→ [Built-in and External Commands](#built-in-and-external-commands)</small>
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. `type -a cd` prints `cd is a shell builtin` and `cd is /usr/bin/cd`.
+    2. From `~`, `/usr/bin/cd /tmp` followed by `pwd` prints `/home/student`.
+    3. The explanation: `/usr/bin/cd` ran as a child process, changed only its own current directory, then ended.
+
+    </details>
+
+45. **An empty environment**: Run commands with an **empty** environment, and find out what they still have.
+    <small>→ [Environment Variables](#environment-variables)</small>
+
+    1. print `HOME` and `PATH` from a `bash` started with an empty environment;
+    2. run `ls` in a `bash` started with an empty environment;
+    3. print the time in Tokyo with `/usr/bin/date`, started with an environment that has **only** `TZ`.
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. `env -i bash -c 'echo "[$HOME] [$PATH]"'`: `HOME` is empty, `PATH` has a default value that `bash` sets by
+       itself.
+    2. `env -i bash -c 'ls'` lists the files: `bash` found `ls` in its default `PATH`.
+    3. `env -i TZ=Asia/Tokyo /usr/bin/date` prints the time in Tokyo.
+
+    </details>
+
+46. **Background PIDs**: Start the pipe `sleep 300 | sleep 400` in the background, find the PID of each of its
+    processes, and end both with **one** `kill` that uses the job ID.
+    <small>→ [Starting a Job](#starting-a-job-) · [Sessions and Process Groups](#sessions-and-process-groups)</small>
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. `$!` is the PID of `sleep 400`, the last process of the pipe; `jobs -l` shows both PIDs.
+    2. `kill %1`: `pgrep -a sleep` shows neither of them.
+
+    **Why:** `kill %1` sends the signal to the whole process group of the job.
+
+    </details>
+
+47. **Count with globs**: In `/usr/bin`, without `ls` or `find`, using only a glob, print one per line and count:
+    the programs whose name starts with `g` and has exactly 4 characters, then the programs whose name ends with a
+    digit.
+    <small>→ [Globbing](#globbing) · [Pipes](/docs/labs/03#pipes-)</small>
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. `printf '%s\n' g??? | wc -l` prints the same number as `find /usr/bin -maxdepth 1 -name 'g???' | wc -l`; the
+       list has `gzip` and `grep`.
+    2. `printf '%s\n' *[0-9]` lists `python3`, among others, and its count is the same as
+       `find /usr/bin -maxdepth 1 -name '*[0-9]' | wc -l`.
+
+    </details>
+
+48. **Another shell**: Install `zsh`, and find out how it differs from `bash` for globs and variables, in
+    `~/exam/glob`: `echo *.pdf`, `echo docs/**/*.txt`, and `printf '[%s]\n' $NAME` with `NAME="Alice   Smith"`.
+    <small>→ [Globbing](#globbing) · [Quoting and Escaping](#quoting-and-escaping)</small>
+
+    <details className="reveal">
+    <summary>Hint</summary>
+
+    `sudo dnf install zsh`, then `zsh` (if it shows a configuration menu, press <kbd>q</kbd>); compare with a **new**
+    `bash`, where `globstar` is off.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    | Command                 | `zsh`                              | `bash`                         |
+    | ----------------------- | ---------------------------------- | ------------------------------ |
+    | `echo *.pdf`            | `zsh: no matches found: *.pdf`     | `*.pdf`                        |
+    | `echo docs/**/*.txt`    | `docs/2026/exam.txt docs/plan.txt` | `docs/2026/exam.txt`           |
+    | `printf '[%s]\n' $NAME` | one word, `[Alice   Smith]`        | two words, `[Alice]` `[Smith]` |
+
+    </details>
+
+49. **The exit code of a signal**: Find the exit code of a process ended by <kbd>Ctrl</kbd>+<kbd>C</kbd>, by
+    <kbd>Ctrl</kbd>+<kbd>\\</kbd> and by `SIGKILL`, and the rule that connects them.
+    <small>→ [Special Parameters](#special-parameters---and-) · [Signals](#signals)</small>
+
+    <details className="reveal">
+    <summary>Hint</summary>
+
+    `bash -c 'kill -KILL $$'` is a shell that sends `SIGKILL` to itself.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. `sleep 100` and <kbd>Ctrl</kbd>+<kbd>C</kbd>: `echo $?` prints `130`.
+    2. With <kbd>Ctrl</kbd>+<kbd>\\</kbd>: `131`.
+    3. `bash -c 'kill -KILL $$'`: `137`.
+
+    **Why:** a process ended by a signal has the exit code `128` + the number of the signal (`2`, `3` and `9`).
+
+    </details>
 
 ## Wrap-up Questions
 
@@ -1553,12 +2053,14 @@ Use the **last 5 minutes** of the lab to answer these questions together with yo
 assistant. There are no wrong answers for the last two.
 
 1. What is the difference between a **terminal**, a **terminal emulator** and a **shell**?
-2. What is the difference between `SIGTERM` and `SIGKILL`? Why can't `SIGKILL` be handled?
-3. What happens when you press <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>Z</kbd> and <kbd>Ctrl</kbd>+<kbd>D</kbd>?
-4. What is the difference between a **job ID** and a **PID**?
-5. Why do the jobs of a terminal end when you close it? How can you keep one running?
-6. What is the difference between a **shell variable** and an **environment variable**?
-7. Why can't a child process change a variable of its parent?
-8. What is the difference between `"$NAME"` and `'$NAME'`?
-9. Why does the shell not run a program from the current directory without `./`?
+2. What is the difference between `SIGTERM` and `SIGKILL`? What do <kbd>Ctrl</kbd>+<kbd>C</kbd>,
+   <kbd>Ctrl</kbd>+<kbd>Z</kbd> and <kbd>Ctrl</kbd>+<kbd>D</kbd> do?
+3. What is the difference between a **job ID** and a **PID**?
+4. Why do the jobs of a terminal end when you close it? How can you keep one running?
+5. What does the **niceness** of a process change, and when does it matter?
+6. What is the difference between a **shell variable** and an **environment variable**? Why can a child process not
+   change a variable of its parent?
+7. What is the difference between `"$NAME"` and `'$NAME'`?
+8. Why does the shell not run a program from the current directory without `./`?
+9. What was the hardest part of this lab?
 10. Which of the keys, globs or shortcuts from this lab will you use most often?

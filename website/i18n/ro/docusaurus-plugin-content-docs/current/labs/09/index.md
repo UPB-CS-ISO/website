@@ -3,9 +3,9 @@
 În laboratorul 8 ați scris scripturi shell. Acum vedem cum vorbește calculatorul vostru cu alte calculatoare. Aflați
 mai întâi ce este o **rețea** și care sunt **nivelurile** ei, apoi trecem prin **plăcile de rețea** și **adresele lor
 MAC**, **adresa IP** și **masca**, **vecini**, **tabela de rutare** și **gateway-ul implicit**, numele din **DNS** și
-setările pe care le dă **DHCP**. Testați rețeaua cu `ping` și `traceroute`, construiți o mică rețea de **containere**
-cu **Podman**, găsiți **porturile** programelor din ea, obțineți o adresă cu **`dhclient`** și urmăriți pachetele cu
-**`tcpdump`**.
+din **`/etc/hosts`** și setările pe care le dă **DHCP**. Testați rețeaua cu `ping` și `traceroute`, construiți o mică
+rețea de **containere** cu **Podman**, găsiți **porturile** programelor din ea și vorbiți cu ele prin **`nc`**,
+vă conectați la alt calculator cu **`ssh`**, obțineți o adresă cu **`dhclient`** și urmăriți pachetele cu **`tcpdump`**.
 
 Ideea cea mai importantă a laboratorului este că un pachet poartă câte o adresă pentru fiecare nivel: **adresa MAC**
 găsește placa în rețeaua locală, **adresa IP** găsește calculatorul printre toate rețelele, iar **portul** găsește
@@ -19,14 +19,17 @@ DHCP i le dă pe toate trei.
 - Să afișați o singură valoare din rezultatul unei comenzi (o adresă MAC, o adresă IP) cu `awk` și `cut`
 - Să aflați adresele IP și măștile unui calculator cu `ip address`, să calculați rețeaua unei adrese și să deosebiți
   adresele private, publice și speciale
-- Să testați cu `ping` dacă un calculator răspunde și să înțelegeți de ce nu răspunde
-- Să aflați adresele MAC ale vecinilor cu `ip neigh`
+- Să testați cu `ping` dacă un calculator răspunde, să înțelegeți de ce nu răspunde și să aflați adresele MAC ale
+  vecinilor cu `ip neigh`
 - Să citiți tabela de rutare cu `ip route` și `ip route get`, să găsiți gateway-ul implicit și, cu `traceroute`,
   routerele de pe drum
-- Să transformați un nume în adresă IP cu `host` și să aflați serverul DNS al unui calculator cu `resolvectl`
+- Să transformați un nume în adresă IP cu `host`, să aflați serverul DNS al unui calculator cu `resolvectl` și să dați
+  nume adreselor fără DNS, în `/etc/hosts`
 - Să aflați cu `nmcli` ce a primit un calculator prin DHCP și să cereți unui server DHCP o adresă cu `dhclient`
 - Să rulați containere cu `podman` și să le inspectați rețeaua din interior și din exterior
-- Să listați cu `ss` porturile TCP și UDP care așteaptă conexiuni, împreună cu programele lor
+- Să listați cu `ss` porturile TCP și UDP care așteaptă conexiuni și să le testați sau să vorbiți cu ele prin `nc`
+- Să vă conectați la alt calculator cu `ssh`, să copiați fișiere cu `scp` și să-i dați un nume scurt în
+  `~/.ssh/config`
 - Să capturați pachete cu `tcpdump`, alegându-le prin filtre
 - Să aflați de ce un calculator nu are Internet, verificând nivelurile de jos în sus
 
@@ -47,8 +50,11 @@ DHCP i le dă pe toate trei.
 4. _[Documentația Podman](https://docs.podman.io/)_; _[tcpdump și pcap-filter](https://www.tcpdump.org/manpages/)_
 5. Slide-urile cursului: [09. Infrastructura rețelei](/docs/lectures/09)
 6. Paginile de manual: `man ip-link`, `man ip-address`, `man ip-neighbour`, `man ip-route`, `man ping`,
-   `man traceroute`, `man ss`, `man curl`, `man host`, `man resolvectl`, `man nmcli`, `man tcpdump`, `man pcap-filter`,
-   `man podman-run`, `man podman-exec`, `man podman-logs` și, online (containerele nu au pagini de manual),
+   `man traceroute`, `man ss`, `man curl`, `man host`, `man resolvectl`, `man 5 hosts`, `man getent`,
+   `man nsswitch.conf`, `man ssh`, `man scp`, `man ssh_config`, `man ssh-copy-id`, `man nmcli`, `man tcpdump`,
+   `man pcap-filter`, `man podman-run`, `man podman-exec`,
+   `man podman-logs` și, online (containerele nu au pagini de manual),
+   _[`man nc`](https://manpages.debian.org/trixie/netcat-openbsd/nc.1.en.html)_,
    _[`man dhclient`](https://manpages.debian.org/trixie/isc-dhcp-client/dhclient.8.en.html)_,
    _[`man dhclient.leases`](https://manpages.debian.org/trixie/isc-dhcp-client/dhclient.leases.5.en.html)_ și
    _[`man dnsmasq`](https://manpages.debian.org/trixie/dnsmasq-base/dnsmasq.8.en.html)_
@@ -57,13 +63,14 @@ DHCP i le dă pe toate trei.
 
 Exemplele vin de pe calculatoarele cu Fedora din laborator. Pe Ubuntu comenzile sunt aceleași, cu câteva diferențe:
 
-|                                         | Fedora                                                                    | Ubuntu                                                                        |
-| --------------------------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| instalarea uneltelor din laborator      | `sudo dnf install podman tcpdump traceroute bind-utils`                   | `sudo apt install podman tcpdump traceroute bind9-host`                       |
-| serviciul care configurează plăcile     | NetworkManager (`nmcli`)                                                  | NetworkManager pe Ubuntu Desktop; `systemd-networkd` pe Ubuntu Server         |
-| `ipcalc` (un exercițiu de acasă)        | instalat                                                                  | `sudo apt install ipcalc`; afișează aceleași valori, în altă așezare          |
-| switch-ul virtual al lui `sudo podman`  | `podman0`                                                                 | `podman0` (versiunile mai vechi de Podman: `cni-podman0`)                     |
-| într-o mașină virtuală VirtualBox, cu NAT | placa `enp0s3`, adresa `10.0.2.15/24`, gateway-ul `10.0.2.2`            | la fel                                                                        |
+|                                           | Fedora                                                         | Ubuntu                                                                 |
+| ----------------------------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| instalarea uneltelor din laborator        | `sudo dnf install podman tcpdump traceroute bind-utils netcat` | `sudo apt install podman tcpdump traceroute bind9-host netcat-openbsd` |
+| serviciul care configurează plăcile       | NetworkManager (`nmcli`)                                       | NetworkManager pe Ubuntu Desktop; `systemd-networkd` pe Ubuntu Server  |
+| `ipcalc` (un exercițiu de acasă)          | instalat                                                       | `sudo apt install ipcalc`; afișează aceleași valori, în altă așezare   |
+| linia `hosts:` din `nsswitch.conf`        | `files myhostname resolve [!UNAVAIL=return] dns`               | `files mdns4_minimal [NOTFOUND=return] dns`                            |
+| switch-ul virtual al lui `sudo podman`    | `podman0`                                                      | `podman0` (versiunile mai vechi de Podman: `cni-podman0`)              |
+| într-o mașină virtuală VirtualBox, cu NAT | placa `enp0s3`, adresa `10.0.2.15/24`, gateway-ul `10.0.2.2`   | la fel                                                                 |
 
 Numele și adresele calculatorului vostru diferă de cele din exemple: comparați ce vedeți pe ecran cu secțiunile
 **Verificare**.
@@ -74,12 +81,12 @@ O **rețea** este un grup de calculatoare legate între ele ca să-și poată tr
 blocuri mici de octeți (cel mult în jur de 1500), fiecare cu adresa calculatorului care l-a trimis și a celui care
 trebuie să-l primească. Gândiți-vă la o poveste lungă trimisă prin poștă ca multe scrisori, fiecare în plicul ei.
 
-| Dispozitiv          | Ce face                                                                                  |
-| ------------------- | ---------------------------------------------------------------------------------------- |
-| **placă de rețea**  | leagă un calculator la o rețea, prin cablu sau prin unde radio (Wi-Fi)                   |
-| **switch**          | leagă prin cabluri calculatoarele dintr-o **singură** rețea locală (sala de laborator)   |
-| **router**          | leagă **două sau mai multe** rețele și trimite pachetele dintr-una în alta                |
-| un router de acasă  | un switch, un punct de acces Wi-Fi și un router în aceeași cutie                          |
+| Dispozitiv         | Ce face                                                                                |
+| ------------------ | -------------------------------------------------------------------------------------- |
+| **placă de rețea** | leagă un calculator la o rețea, prin cablu sau prin unde radio (Wi-Fi)                 |
+| **switch**         | leagă prin cabluri calculatoarele dintr-o **singură** rețea locală (sala de laborator) |
+| **router**         | leagă **două sau mai multe** rețele și trimite pachetele dintr-una în alta             |
+| un router de acasă | un switch, un punct de acces Wi-Fi și un router în aceeași cutie                       |
 
 :::note
 
@@ -97,13 +104,13 @@ care le trimite (browserul).
 Trimiterea datelor se împarte pe **niveluri** (*layers*). Fiecare nivel rezolvă o singură problemă, are propriul tip
 de adresă și se sprijină pe nivelul de sub el:
 
-| Nivel                   | Întrebarea la care răspunde                  | Adresă                          | Exemplu             |
-| ----------------------- | -------------------------------------------- | ------------------------------- | ------------------- |
-| 5. aplicație            | ce vrea programul?                           | un nume                         | `upb.ro`            |
-| 4. transport            | care program, pe acel calculator?            | un **port**                     | `443`               |
-| 3. rețea                | care calculator, din toate rețelele?         | o **adresă IP**                 | `10.41.1.27`        |
-| 2. legătură de date     | care placă, în rețeaua locală?               | o **adresă MAC**                | `8c:16:45:a2:3b:91` |
-| 1. fizic                | cum circulă biții?                           | niciuna: un cablu sau unde radio |                     |
+| Nivel               | Întrebarea la care răspunde          | Adresă                           | Exemplu             |
+| ------------------- | ------------------------------------ | -------------------------------- | ------------------- |
+| 5. aplicație        | ce vrea programul?                   | un nume                          | `upb.ro`            |
+| 4. transport        | care program, pe acel calculator?    | un **port**                      | `443`               |
+| 3. rețea            | care calculator, din toate rețelele? | o **adresă IP**                  | `10.41.1.27`        |
+| 2. legătură de date | care placă, în rețeaua locală?       | o **adresă MAC**                 | `8c:16:45:a2:3b:91` |
+| 1. fizic            | cum circulă biții?                   | niciuna: un cablu sau unde radio |                     |
 
 Placa nu trimite pachetul așa cum este: îl pune într-un **cadru** (*frame*), care adaugă adresele MAC ale plăcii care
 trimite și ale plăcii care trebuie să primească. Un cadru circulă doar în interiorul unei singure rețele locale. E ca
@@ -137,12 +144,12 @@ enp3s0           UP             8c:16:45:a2:3b:91 <BROADCAST,MULTICAST,UP,LOWER_
 - `-br` (_brief_) a afișat câte o linie pentru fiecare interfață: numele, starea, adresa MAC și indicatorii ei;
   `/sys` conține aceleași informații, în fișiere.
 
-| Partea din linie         | Ce înseamnă                                                                      |
-| ------------------------ | -------------------------------------------------------------------------------- |
-| `lo`                     | **loopback**-ul: o placă virtuală prin care calculatorul vorbește cu el însuși   |
-| `en...`, `wl...`         | o placă Ethernet, o placă Wi-Fi; `p3s0` este locul ei pe magistrala PCI           |
-| `UP`, `DOWN`             | placa poate trimite date acum, respectiv nu poate                                |
-| `LOWER_UP`               | cablul (sau legătura radio) este conectat; `NO-CARRIER`: nu există cablu         |
+| Partea din linie         | Ce înseamnă                                                                         |
+| ------------------------ | ----------------------------------------------------------------------------------- |
+| `lo`                     | **loopback**-ul: o placă virtuală prin care calculatorul vorbește cu el însuși      |
+| `en...`, `wl...`         | o placă Ethernet, o placă Wi-Fi; `p3s0` este locul ei pe magistrala PCI             |
+| `UP`, `DOWN`             | placa poate trimite date acum, respectiv nu poate                                   |
+| `LOWER_UP`               | cablul (sau legătura radio) este conectat; `NO-CARRIER`: nu există cablu            |
 | `BROADCAST`, `MULTICAST` | placa poate trimite către toate plăcile din rețea, respectiv către un grup de plăci |
 
 ### Afișarea unei singure valori {/* #printing-one-value */}
@@ -159,11 +166,11 @@ enp3s0           UP             8c:16:45:a2:3b:91 <BROADCAST,MULTICAST,UP,LOWER_
 UP
 ```
 
-| Comandă            | Ce afișează                                                                           |
-| ------------------ | ------------------------------------------------------------------------------------- |
-| `awk '{print $3}'` | al treilea cuvânt de pe fiecare linie; `$NF` este ultimul cuvânt                      |
-| `cut -d/ -f1`      | ce se află înainte de primul `/` (`-d` este separatorul, `-f` numărul câmpului)        |
-| `grep <WORD>`      | doar liniile care conțin `<WORD>`                                                     |
+| Comandă            | Ce afișează                                                                     |
+| ------------------ | ------------------------------------------------------------------------------- |
+| `awk '{print $3}'` | al treilea cuvânt de pe fiecare linie; `$NF` este ultimul cuvânt                |
+| `cut -d/ -f1`      | ce se află înainte de primul `/` (`-d` este separatorul, `-f` numărul câmpului) |
+| `grep <WORD>`      | doar liniile care conțin `<WORD>`                                               |
 
 ### NetworkManager: `nmcli` {/* #networkmanager-nmcli */}
 
@@ -236,13 +243,13 @@ acel octet în binar, păstrați biții de rețea, iar ceilalți biți faceți-i
 
 ### Adrese speciale {/* #special-addresses */}
 
-| Adresă                                          | Ce înseamnă                                                                         |
-| ----------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `127.0.0.0/8` (de obicei `127.0.0.1`), `::1`    | **loopback**-ul (`localhost`): calculatorul acesta                                  |
-| `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` | rețele **private**: libere pentru oricine, **nu sunt rutate** în Internet            |
-| `169.254.0.0/16`, `fe80::/10`                   | **link-local**: doar pentru rețeaua locală                                          |
-| `0.0.0.0`                                       | orice adresă a calculatorului: un server care așteaptă pe toate adresele lui        |
-| ultima adresă dintr-o rețea (`10.41.1.255`)     | **broadcastul** rețelei: toate calculatoarele din ea                                |
+| Adresă                                          | Ce înseamnă                                                                  |
+| ----------------------------------------------- | ---------------------------------------------------------------------------- |
+| `127.0.0.0/8` (de obicei `127.0.0.1`), `::1`    | **loopback**-ul (`localhost`): calculatorul acesta                           |
+| `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` | rețele **private**: libere pentru oricine, **nu sunt rutate** în Internet    |
+| `169.254.0.0/16`, `fe80::/10`                   | **link-local**: doar pentru rețeaua locală                                   |
+| `0.0.0.0`                                       | orice adresă a calculatorului: un server care așteaptă pe toate adresele lui |
+| ultima adresă dintr-o rețea (`10.41.1.255`)     | **broadcastul** rețelei: toate calculatoarele din ea                         |
 
 ### Adrese private și NAT {/* #private-addresses-and-nat */}
 
@@ -278,11 +285,11 @@ rtt min/avg/max/mdev = 12.104/12.266/12.402/0.123 ms
   **timpul dus-întors** (*round trip time*), de la cerere până la răspuns; `ttl` este explicat în
   [Routerele de pe drum](#the-routers-on-the-way-traceroute).
 
-| Mesaj                                | Ce înseamnă                                                                                                |
-| ------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
-| `Network is unreachable`             | nu există nicio rută către acea rețea: de obicei lipsește gateway-ul implicit                              |
-| `Destination Host Unreachable`       | o adresă din propria rețea, pe care nu o are nimeni: calculatorul este oprit sau adresa este greșită       |
-| `100% packet loss`, fără alte linii  | nu a venit niciun răspuns: calculatorul este căzut sau un **firewall** blochează `ping`, cum fac multe servere |
+| Mesaj                               | Ce înseamnă                                                                                                    |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `Network is unreachable`            | nu există nicio rută către acea rețea: de obicei lipsește gateway-ul implicit                                  |
+| `Destination Host Unreachable`      | o adresă din propria rețea, pe care nu o are nimeni: calculatorul este oprit sau adresa este greșită           |
+| `100% packet loss`, fără alte linii | nu a venit niciun răspuns: calculatorul este căzut sau un **firewall** blochează `ping`, cum fac multe servere |
 
 ## Vecini: `ip neigh` {/* #neighbors-ip-neigh */}
 
@@ -376,13 +383,13 @@ Link 2 (enp3s0): 10.41.1.1
 - Pentru `enp3s0`, întrebările merg la serverul DNS `10.41.1.1`. `resolvectl` vorbește cu `systemd-resolved`,
   serviciul care face cererile DNS pentru toate programele (îl configurați în laboratorul următor).
 
-| Comandă                 | Ce face                                                           |
-| ----------------------- | ----------------------------------------------------------------- |
-| `host <NAME>`           | Afișează adresele și serverul de e-mail ale unui nume             |
+| Comandă                 | Ce face                                                                |
+| ----------------------- | ---------------------------------------------------------------------- |
+| `host <NAME>`           | Afișează adresele și serverul de e-mail ale unui nume                  |
 | `host -t <TYPE> <NAME>` | Afișează un singur tip de înregistrare: `A`, `AAAA` (IPv6), `MX`, `NS` |
-| `host <IP>`             | Afișează numele unei adrese                                       |
-| `host <NAME> <SERVER>`  | Întreabă alt server DNS                                           |
-| `resolvectl dns`        | Afișează serverele DNS ale calculatorului                         |
+| `host <IP>`             | Afișează numele unei adrese                                            |
+| `host <NAME> <SERVER>`  | Întreabă alt server DNS                                                |
+| `resolvectl dns`        | Afișează serverele DNS ale calculatorului                              |
 
 :::caution
 
@@ -391,6 +398,46 @@ De aceea, când „nu merge Internetul”, testați atât o adresă, **cât și*
 
 :::
 
+### Nume fără DNS: `/etc/hosts` {/* #names-without-dns-etchosts */}
+
+Înainte de DNS, un calculator caută în **`/etc/hosts`**: câte o linie pentru fiecare adresă, urmată de numele ei. Aici
+se pun numele pe care DNS nu le știe, de exemplu calculatoarele unei rețele mici. Gândiți-vă la un bilet pe frigider cu
+numerele familiei: îl citiți înainte să căutați în agenda telefonului.
+
+```shell-session
+[student@fedora ~]$ cat /etc/hosts
+# Loopback entries; do not change.
+# For historical reasons, localhost precedes localhost.localdomain:
+127.0.0.1   localhost localhost.localdomain localhost4 localhost4.localdomain4
+::1         localhost localhost.localdomain localhost6 localhost6.localdomain6
+...
+[student@fedora ~]$ grep '^hosts' /etc/nsswitch.conf
+hosts:      files myhostname resolve [!UNAVAIL=return] dns
+[student@fedora ~]$ getent hosts localhost
+::1             localhost localhost.localdomain localhost6 localhost6.localdomain6
+```
+
+- Linia `hosts:` din `/etc/nsswitch.conf` (ordinea surselor de nume) începe cu `files`: `/etc/hosts` vine primul.
+  Ubuntu are altă linie, tot cu `files` la început (vedeți [Fedora și Ubuntu](#fedora-and-ubuntu)).
+- `getent hosts` caută un nume așa cum o face orice program (`ping`, `curl`, browserul), în această ordine.
+
+| Comandă sau fișier              | Ce face                                                                       |
+| ------------------------------- | ----------------------------------------------------------------------------- |
+| `/etc/hosts`                    | `<IP> <NAME> <OTHER NAMES>`, câte o adresă pe linie; `#` începe un comentariu |
+| `getent hosts <NAME>`           | Caută un nume ca orice program: întâi `/etc/hosts`, apoi DNS                  |
+| `grep hosts /etc/nsswitch.conf` | Afișează ordinea surselor de nume                                             |
+
+:::caution
+
+`host` întreabă **doar** DNS: nu citește `/etc/hosts`. Ca să aflați ce vor folosi `ping` sau browserul, rulați
+`getent hosts`.
+
+:::
+
+`/etc/hosts` aparține lui `root`: scrieți în el cu `sudo tee -a` (vedeți
+[Capcana redirectării](/docs/labs/05#the-redirect-trap) din laboratorul 05). În acest laborator îl modificați doar în
+containere, unde sunteți `root`.
+
 ## Configurarea automată: DHCP {/* #automatic-configuration-dhcp */}
 
 Adresa, masca, gateway-ul și serverul DNS se scriu fie de mână (o configurație **statică**, pentru servere), fie le dă
@@ -398,12 +445,12 @@ un **server DHCP**. Adresa este **închiriată** (*leased*) pentru o perioadă, 
 înainte să expire. Acasă, serverul DHCP este chiar routerul. Clientul nu are încă nicio adresă, așa că începe cu un
 broadcast, prin UDP (de pe portul `68` către portul `67`):
 
-| Mesaj      | De la, către               | Ce spune                                                                   |
-| ---------- | -------------------------- | -------------------------------------------------------------------------- |
-| `DISCOVER` | clientul, către toți       | există vreun server DHCP?                                                  |
-| `OFFER`    | serverul, către client     | îți pot da `10.41.1.27/24`, gateway-ul, DNS-ul, pentru 24 de ore           |
-| `REQUEST`  | clientul, către toți       | iau `10.41.1.27`, de la serverul `10.41.1.1`                               |
-| `ACK`      | serverul, către client     | e a ta                                                                     |
+| Mesaj      | De la, către           | Ce spune                                                         |
+| ---------- | ---------------------- | ---------------------------------------------------------------- |
+| `DISCOVER` | clientul, către toți   | există vreun server DHCP?                                        |
+| `OFFER`    | serverul, către client | îți pot da `10.41.1.27/24`, gateway-ul, DNS-ul, pentru 24 de ore |
+| `REQUEST`  | clientul, către toți   | iau `10.41.1.27`, de la serverul `10.41.1.1`                     |
+| `ACK`      | serverul, către client | e a ta                                                           |
 
 ### Ce a primit calculatorul vostru {/* #what-your-computer-received */}
 
@@ -441,12 +488,12 @@ testăm rețeaua. Pentru exerciții ajunge [Lucrul într-un container](#working-
 Fiecare container are un **nume** (`pc1`, `web`, `dhcp`, `client`, `lost`), ales de comanda care îl pornește.
 Exercițiile vă dau această comandă: copiați-o exact așa cum este. Apoi, dintr-un terminal al calculatorului vostru:
 
-| Ce vreți                                        | Comandă                             | Promptul                                |
-| ----------------------------------------------- | ----------------------------------- | --------------------------------------- |
-| să tastați mai multe comenzi **în** container   | `sudo podman exec -it <NAME> bash`  | `root@<NAME>:/#`; `exit` vă întoarce    |
-| să rulați **o singură** comandă în container    | `sudo podman exec <NAME> <COMMAND>` | rămâne `[student@fedora lab09]$`        |
-| să listați containerele care rulează, cu numele lor | `sudo podman ps`                |                                         |
-| să opriți un container și să-l ștergeți         | `sudo podman rm -f <NAME>`          |                                         |
+| Ce vreți                                            | Comandă                             | Promptul                             |
+| --------------------------------------------------- | ----------------------------------- | ------------------------------------ |
+| să tastați mai multe comenzi **în** container       | `sudo podman exec -it <NAME> bash`  | `root@<NAME>:/#`; `exit` vă întoarce |
+| să rulați **o singură** comandă în container        | `sudo podman exec <NAME> <COMMAND>` | rămâne `[student@fedora lab09]$`     |
+| să listați containerele care rulează, cu numele lor | `sudo podman ps`                    |                                      |
+| să opriți un container și să-l ștergeți             | `sudo podman rm -f <NAME>`          |                                      |
 
 ```shell-session
 [student@fedora lab09]$ sudo podman exec -it pc1 bash
@@ -480,11 +527,15 @@ construiește [exercițiul 1](#first-steps):
 ```bash title="~/lab09/Containerfile"
 FROM docker.io/library/debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends iproute2 iputils-ping bind9-host traceroute \
-        curl ca-certificates python3 isc-dhcp-client dnsmasq-base && rm -rf /var/lib/apt/lists/*
+        curl ca-certificates python3 isc-dhcp-client dnsmasq-base netcat-openbsd openssh-server openssh-client && \
+    rm -rf /var/lib/apt/lists/* /etc/ssh/ssh_host_* && \
+    sed -i 's/^session\s\+required\s\+pam_loginuid.so/session optional pam_loginuid.so/' /etc/pam.d/sshd && \
+    useradd -m -s /bin/bash bob && echo bob:uso2026 | chpasswd
 ```
 
 - `FROM` este imaginea de la care se pornește: un Debian minimal, de 30 MB. `RUN` descarcă lista de pachete, instalează
-  doar uneltele laboratorului, apoi șterge lista, ca imaginea să rămână mică.
+  doar uneltele laboratorului, apoi șterge lista, ca imaginea să rămână mică. Ultimele linii pregătesc serverul SSH din
+  [Conexiuni la distanță](#remote-connections-ssh): nicio cheie în imagine și un utilizator `bob`.
 
 **Imaginea** este un șablon: fișiere care nu se schimbă niciodată, construite o singură dată cu `podman build`. Un
 **container** este o copie a imaginii care rulează, pornită cu `podman run`, cu propriile modificări, propriul program
@@ -513,11 +564,12 @@ CONTAINER ID  IMAGE                   COMMAND         CREATED        STATUS     
 | `sudo podman ps -a`                                  | Listează containerele, inclusiv pe cele oprite                      |
 | `sudo podman logs <NAME>`                            | Afișează ce a scris programul containerului                         |
 
-| Opțiune a lui `run`           | Ce face                                                                                 |
-| ----------------------------- | --------------------------------------------------------------------------------------- |
-| `--hostname <NAME>`           | Stabilește numele calculatorului, în interiorul containerului                           |
-| `--ip <IP>`                   | Stabilește o adresă IP fixă                                                             |
-| `--dns <IP>`                  | Stabilește serverul DNS al containerului, în locul celui al calculatorului vostru       |
+| Opțiune a lui `run`           | Ce face                                                                                          |
+| ----------------------------- | ------------------------------------------------------------------------------------------------ |
+| `--hostname <NAME>`           | Stabilește numele calculatorului, în interiorul containerului                                    |
+| `--ip <IP>`                   | Stabilește o adresă IP fixă                                                                      |
+| `--dns <IP>`                  | Stabilește serverul DNS al containerului, în locul celui al calculatorului vostru                |
+| `--add-host <NAME>:<IP>`      | Adaugă o linie în `/etc/hosts` din container                                                     |
 | `--cap-add NET_ADMIN,NET_RAW` | Îi permite containerului să-și schimbe **propriile** setări de rețea (necesar pentru `dhclient`) |
 
 :::caution
@@ -532,10 +584,10 @@ Scrieți întotdeauna `sudo podman`: doar așa primește fiecare container propr
 `sudo podman` construiește un **switch virtual**, `podman0`, și conectează la el fiecare container și **calculatorul
 vostru**:
 
-| Conectat la switch      | Prin placa                                                    | Adresa          |
-| ----------------------- | ------------------------------------------------------------- | --------------- |
-| calculatorul vostru     | `podman0` (același nume ca switch-ul)                          | `10.88.0.1/16`  |
-| `pc1`                   | `eth0` din `pc1`, legată printr-un cablu virtual de `veth0`    | `10.88.0.11/16` |
+| Conectat la switch  | Prin placa                                                  | Adresa          |
+| ------------------- | ----------------------------------------------------------- | --------------- |
+| calculatorul vostru | `podman0` (același nume ca switch-ul)                       | `10.88.0.1/16`  |
+| `pc1`               | `eth0` din `pc1`, legată printr-un cablu virtual de `veth0` | `10.88.0.11/16` |
 
 Așadar, calculatorul vostru vorbește cu containerele ca orice calculator din rețeaua lor. Tot el este și **routerul**
 lor (gateway-ul lor este `10.88.0.1`) și face **NAT** pentru ele, ca un router de acasă.
@@ -570,11 +622,11 @@ Un **port**, un număr de la `1` la `65535`, găsește programul din interiorul 
 port fix: `22` pentru SSH, `53` pentru DNS, `80` și `443` pentru web; un client primește un port liber, ales la
 întâmplare, pentru fiecare conexiune. Datele sunt transportate de două protocoale:
 
-|               | TCP (ca un apel telefonic)                | UDP (ca o carte poștală)                          |
-| ------------- | ----------------------------------------- | ------------------------------------------------- |
-| o conexiune   | da: se deschide întâi, se închide la final | nu: fiecare datagramă circulă singură            |
-| datele pierdute | sunt observate și trimise din nou       | se pierd: programul se ocupă de ele, dacă îi pasă |
-| folosit de    | web, SSH, e-mail                          | DNS, DHCP, apeluri video, jocuri                  |
+|                 | TCP (ca un apel telefonic)                 | UDP (ca o carte poștală)                          |
+| --------------- | ------------------------------------------ | ------------------------------------------------- |
+| o conexiune     | da: se deschide întâi, se închide la final | nu: fiecare datagramă circulă singură             |
+| datele pierdute | sunt observate și trimise din nou          | se pierd: programul se ocupă de ele, dacă îi pasă |
+| folosit de      | web, SSH, e-mail                           | DNS, DHCP, apeluri video, jocuri                  |
 
 ### Programe care ascultă: `ss` {/* #listening-programs-ss */}
 
@@ -601,14 +653,14 @@ LISTEN 0      4096        127.0.0.1:631        0.0.0.0:*     users:(("cupsd",pid
 - `127.0.0.53%lo:53` este portul `53` (DNS), doar pe loopback: serviciul DNS al calculatorului vostru. `0.0.0.0:22`
   ar însemna portul `22` pe **toate** adresele.
 
-| Opțiune sau coloană | Ce înseamnă                                                                         |
-| ------------------- | ----------------------------------------------------------------------------------- |
-| `-t`, `-u`          | socketuri TCP, socketuri UDP                                                        |
-| `-l`                | doar socketurile care așteaptă clienți; fără ea, conexiunile deschise               |
-| `-n`                | numere în loc de nume: `53`, nu `domain`                                            |
-| `-p`                | programul socketului (cu `sudo`, pentru programele tuturor utilizatorilor)          |
-| `LISTEN`            | un server TCP așteaptă conexiuni; `ESTAB` este o conexiune deschisă                 |
-| `UNCONN`            | un socket UDP: UDP nu are conexiuni                                                 |
+| Opțiune sau coloană | Ce înseamnă                                                                |
+| ------------------- | -------------------------------------------------------------------------- |
+| `-t`, `-u`          | socketuri TCP, socketuri UDP                                               |
+| `-l`                | doar socketurile care așteaptă clienți; fără ea, conexiunile deschise      |
+| `-n`                | numere în loc de nume: `53`, nu `domain`                                   |
+| `-p`                | programul socketului (cu `sudo`, pentru programele tuturor utilizatorilor) |
+| `LISTEN`            | un server TCP așteaptă conexiuni; `ESTAB` este o conexiune deschisă        |
+| `UNCONN`            | un socket UDP: UDP nu are conexiuni                                        |
 
 Un container are propriile porturi. [Exercițiul 10](#first-steps) pornește un server web în containerul `web`:
 
@@ -629,6 +681,192 @@ HTTP/1.0 200 OK
 - Portul `8080` se află în rețeaua lui `web`, nu în cea a calculatorului vostru, de aceea `ss` de pe calculator nu
   l-a găsit. `curl -I` a cerut doar antetele paginii.
 
+### Vorbind cu un port: `nc` {/* #talking-to-a-port-nc */}
+
+`nc` (_netcat_) deschide o conexiune TCP spre un port sau așteaptă una și o leagă de terminal: ce scrieți ajunge la
+celălalt capăt, iar ce sosește se afișează. Un pipe (vedeți [Pipe-uri](/docs/labs/03#pipes-) din laboratorul 03) leagă
+două programe de pe același calculator; `nc` leagă două programe prin rețea. Nu vorbește niciun protocol al lui, așa că
+poate testa orice port.
+
+Două terminale: `web` așteaptă pe portul `9000`, iar `pc1` se conectează la el. Apoi fiecare parte a scris o linie:
+
+```shell-session title="terminal 1: your computer"
+[student@fedora lab09]$ sudo podman exec -it web nc -l -v 9000
+Listening on 0.0.0.0 9000
+Connection received on 10.88.0.11 41934
+hello, web
+hello, pc1
+^C
+```
+
+```shell-session title="terminal 2: a shell in pc1"
+root@pc1:/# nc -zv 10.88.0.80 22 8080
+nc: connect to 10.88.0.80 port 22 (tcp) failed: Connection refused
+Connection to 10.88.0.80 8080 port [tcp/http-alt] succeeded!
+root@pc1:/# nc 10.88.0.80 9000
+hello, web
+hello, pc1
+^C
+root@pc1:/# printf 'GET /notes.txt HTTP/1.0\r\n\r\n' | nc 10.88.0.80 8080 | head -2
+HTTP/1.0 404 File not found
+Server: SimpleHTTP/0.6 Python/3.13.5
+```
+
+- `nc -zv` a testat două porturi fără să trimită nimic: pe `22` nu așteaptă nimeni, `8080` este deschis.
+- `nc -l -v 9000` a așteptat un client și i-a afișat adresa și portul. <kbd>Ctrl</kbd>+<kbd>C</kbd>, de oricare parte,
+  a închis conexiunea.
+- `printf ... | nc` a trimis de mână o cerere web, cea pe care `curl` o scrie pentru voi: `GET`, pagina, apoi o linie
+  goală. `web` nu are `notes.txt`, așa că a răspuns `404`.
+
+| Comandă sau opțiune | Ce face                                                                 |
+| ------------------- | ----------------------------------------------------------------------- |
+| `nc <HOST> <PORT>`  | Se conectează la portul `<PORT>` al lui `<HOST>` (o adresă sau un nume) |
+| `nc -l <PORT>`      | Așteaptă **un singur** client pe `<PORT>`                               |
+| `-v`                | Afișează ce se întâmplă: conexiunea sau eroarea                         |
+| `-z`                | Doar testează dacă portul este deschis; un interval: `8000-8100`        |
+| `-u`                | UDP în loc de TCP                                                       |
+| `-N`                | Închide conexiunea la sfârșitul intrării (`< <FILE>`, un pipe)          |
+| `-w <SECONDS>`      | Renunță după `<SECONDS>` de liniște                                     |
+| `-k`                | Cu `-l`: așteaptă următorul client, în loc să se termine                |
+
+:::note
+
+Există mai multe programe numite `nc`, cu câteva opțiuni diferite. Containerele din laborator îl au pe cel din OpenBSD
+(`netcat-openbsd`); Fedora îl numește `netcat` și îl are și pe `ncat`, din Nmap.
+
+:::
+
+Între două calculatoare din laborator, `nc` funcționează la fel: un calculator așteaptă cu `nc -l 9000`, celălalt se
+conectează la adresa lui IP. Un port peste `1023` nu are nevoie de `sudo`: doar `root` poate aștepta pe porturile
+`1` - `1023`.
+
+## Conexiuni la distanță: SSH {/* #remote-connections-ssh */}
+
+**SSH** (_Secure Shell_) deschide un shell pe alt calculator, printr-o conexiune TCP spre portul `22`. Spre deosebire de
+`nc`, întreabă cine sunteți și **criptează** tot: ce scrieți și ce afișează celălalt calculator. Celălalt calculator
+rulează un server SSH, `sshd`; voi rulați clientul, `ssh`. Gândiți-vă la o telecomandă: televizorul este în altă
+cameră, butoanele sunt în mâna voastră.
+
+Calculatoarele din laborator nu rulează un server SSH (laboratorul 10 arată cum se pornește un serviciu), așa că vă
+conectați la un container, `remote`. Imaginea lui are un utilizator `bob`, cu parola `uso2026`.
+[Exercițiul 13](#first-steps) îl pornește:
+
+```bash
+sudo podman run -d --name remote --hostname remote --ip 10.88.0.30 lab09 \
+    sh -c 'ssh-keygen -A && mkdir -p /run/sshd && exec /usr/sbin/sshd -D -e'
+```
+
+- `ssh-keygen -A` a creat cheile serverului, noi pentru fiecare container; `sshd -D -e` așteaptă pe portul `22` și își
+  scrie jurnalul pentru `sudo podman logs remote`.
+
+### Conectarea: `ssh` {/* #logging-in-ssh */}
+
+```shell-session
+[student@fedora lab09]$ ssh bob@10.88.0.30
+The authenticity of host '10.88.0.30 (10.88.0.30)' can't be established.
+ED25519 key fingerprint is SHA256:...
+This key is not known by any other names.
+Are you sure you want to continue connecting (yes/no/[fingerprint])? yes
+Warning: Permanently added '10.88.0.30' (ED25519) to the list of known hosts.
+bob@10.88.0.30's password:
+...
+bob@remote:~$ hostname
+remote
+bob@remote:~$ exit
+logout
+Connection to 10.88.0.30 closed.
+[student@fedora lab09]$ ssh bob@10.88.0.30 hostname
+bob@10.88.0.30's password:
+remote
+```
+
+- Prima dată, `ssh` nu cunoștea cheia serverului și a întrebat. `yes` a salvat-o în `~/.ssh/known_hosts`; de atunci,
+  `ssh` verifică dacă serverul are în continuare aceeași cheie, ca nimeni să nu se poată da drept el.
+- Promptul a devenit `bob@remote:~$`: comenzile au rulat pe `remote`, până la `exit`.
+- Cu o comandă după adresă, `ssh` a rulat pe `remote` doar acea comandă și s-a întors.
+
+| Comandă                       | Ce face                                                                          |
+| ----------------------------- | -------------------------------------------------------------------------------- |
+| `ssh <USER>@<HOST>`           | Se conectează ca `<USER>` pe `<HOST>` (o adresă sau un nume)                     |
+| `ssh <USER>@<HOST> <COMMAND>` | Rulează acolo doar `<COMMAND>` și afișează aici rezultatul                       |
+| `ssh -p <PORT> <USER>@<HOST>` | Pentru un server care așteaptă pe alt port decât `22`                            |
+| `ssh-copy-id <USER>@<HOST>`   | Copiază cheia voastră publică pe server: următoarele conectări nu mai cer parola |
+| `ssh-keygen -R <HOST>`        | Uită cheia unui server, din `~/.ssh/known_hosts`                                 |
+
+În locul parolei, `ssh` poate folosi **cheia SSH** creată pentru GitHub în
+[laboratorul 07](/docs/labs/07#working-with-github): `ssh-copy-id` adaugă cheia voastră publică în
+`~/.ssh/authorized_keys` al utilizatorului de pe server. Exercițiile de acasă o folosesc.
+
+### Copierea fișierelor: `scp` {/* #copying-files-scp */}
+
+`scp` copiază fișiere prin SSH, ca `cp`: întâi sursa, la final destinația. O cale de pe celălalt calculator se scrie
+`<USER>@<HOST>:<PATH>`; un `<PATH>` gol înseamnă directorul home al lui `<USER>`.
+
+```shell-session
+[student@fedora lab09]$ echo 'hello from fedora' > notes.txt
+[student@fedora lab09]$ scp notes.txt bob@10.88.0.30:
+bob@10.88.0.30's password:
+notes.txt                                     100%   18    21.4KB/s   00:00
+[student@fedora lab09]$ scp bob@10.88.0.30:/etc/hostname .
+bob@10.88.0.30's password:
+hostname                                      100%    7     8.6KB/s   00:00
+[student@fedora lab09]$ cat hostname
+remote
+```
+
+- `scp notes.txt bob@10.88.0.30:` a copiat `notes.txt` în `/home/bob`; al doilea `scp` a adus `/etc/hostname` de pe
+  `remote` în directorul curent, `.`.
+
+| Opțiune     | Ce face                                                                   |
+| ----------- | ------------------------------------------------------------------------- |
+| `-r`        | Copiază un director, cu tot ce conține                                    |
+| `-P <PORT>` | Pentru un server pe alt port: un `P` **mare**, spre deosebire de `ssh -p` |
+
+### Nume scurte: aliasuri {/* #short-names-aliases */}
+
+Să scrieți de fiecare dată `bob@10.88.0.30` durează. Există trei feluri de a scurta, și doar unul merge peste tot:
+
+| Numele scurt                                                                                                                     | Ce dă                        | Cine îl folosește               |
+| -------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | ------------------------------- |
+| o linie în `/etc/hosts` (vedeți [Nume fără DNS](#names-without-dns-etchosts))                                                    | doar adresa                  | orice program                   |
+| un alias al shell-ului, `alias rem='ssh bob@10.88.0.30'` (vedeți [laboratorul 04](/docs/labs/04#built-in-and-external-commands)) | o linie de comandă întreagă  | doar shell-ul, ca primul cuvânt |
+| un **alias SSH**, un `Host` în `~/.ssh/config`                                                                                   | adresa, utilizatorul, portul | `ssh`, `scp`, `git`             |
+
+Un alias SSH este un bloc din `~/.ssh/config`. `Host` dă numele aliasului; liniile indentate de sub el îi conțin
+setările:
+
+```bash title="~/.ssh/config"
+Host remote
+    HostName 10.88.0.30
+    User bob
+```
+
+```shell-session
+[student@fedora lab09]$ ssh remote hostname
+bob@10.88.0.30's password:
+remote
+[student@fedora lab09]$ scp notes.txt remote:copy.txt
+bob@10.88.0.30's password:
+notes.txt                                     100%   18    20.9KB/s   00:00
+```
+
+- `ssh remote` a devenit `ssh bob@10.88.0.30`, iar `scp` a înțeles și el `remote:`; aliasul de shell `rem` ar merge
+  doar pentru `ssh`. `ssh -G remote` afișează toate setările pe care `ssh` le va folosi pentru alias.
+
+| Cuvânt-cheie            | Ce stabilește                        |
+| ----------------------- | ------------------------------------ |
+| `Host <ALIAS>`          | Începutul unui bloc: numele scurt    |
+| `HostName <IP or NAME>` | Adresa reală                         |
+| `User <USER>`           | Utilizatorul de pe server            |
+| `Port <PORT>`           | Portul serverului, dacă nu este `22` |
+
+:::caution
+
+`ssh` refuză un `~/.ssh/config` pe care alți utilizatori îl pot modifica (`Bad owner or permissions`): directorul
+`~/.ssh` trebuie să fie `700`, iar fișierul `600` (vedeți [`chmod`](/docs/labs/05#chmod) din laboratorul 05).
+
+:::
+
 ## Cererea unei adrese: `dhclient` {/* #asking-for-an-address-dhclient */}
 
 `dhclient` este un client DHCP: trimite mesajele [DHCP](#automatic-configuration-dhcp) pentru o placă și configurează
@@ -637,7 +875,7 @@ adresa primită. Nu îl puteți încerca pe calculatorul vostru, unde NetworkMan
 DHCP de exercițiu**, gata făcut: containerul `dhcp` rulează `dnsmasq`, un server DHCP mic, deja setat să împrumute
 adresele `10.88.0.200` - `10.88.0.209`, pentru 10 minute, cu gateway-ul `10.88.0.1`. Voi doar îl porniți, cu comanda
 de mai jos, și nu îl modificați niciodată; rolul vostru este cel de **client**, în containerul `client`.
-[Exercițiul 11](#first-steps) le pornește pe amândouă:
+[Exercițiul 14](#first-steps) le pornește pe amândouă:
 
 ![Serverul DHCP de exercițiu și clientul, în două containere](./images/dhcp-practice.svg)
 
@@ -673,12 +911,12 @@ eth0@if7         UP             10.88.0.12/16 10.88.0.204/16 fe80::a05c:17ff:fee
   `mv: cannot move ... /etc/resolv.conf`, ignorați mesajul: fișierul este gestionat de podman.
 - `eth0` avea două adrese: `10.88.0.12`, de la podman, și `10.88.0.204`, de la DHCP.
 
-| Comandă sau fișier              | Ce face                                                                          |
-| ------------------------------- | -------------------------------------------------------------------------------- |
-| `dhclient -v <IF>`              | Cere o adresă și afișează mesajele                                               |
-| `dhclient -r -v <IF>`           | Eliberează adresa (_release_) și oprește `dhclient`-ul plăcii                    |
-| `/var/lib/dhcp/dhclient.leases` | Închirierile primite de client                                                   |
-| `sudo podman logs dhcp`         | Jurnalul serverului: fiecare mesaj, cu adresa MAC a clientului                   |
+| Comandă sau fișier              | Ce face                                                        |
+| ------------------------------- | -------------------------------------------------------------- |
+| `dhclient -v <IF>`              | Cere o adresă și afișează mesajele                             |
+| `dhclient -r -v <IF>`           | Eliberează adresa (_release_) și oprește `dhclient`-ul plăcii  |
+| `/var/lib/dhcp/dhclient.leases` | Închirierile primite de client                                 |
+| `sudo podman logs dhcp`         | Jurnalul serverului: fiecare mesaj, cu adresa MAC a clientului |
 
 După `dhclient -r`, placa rămâne **fără** nicio adresă IPv4, nici măcar cu cea de la podman: scriptul Debian
 `dhclient-script`, care configurează placa pentru `dhclient`, presupune că DHCP este singura sursă de adrese.
@@ -711,22 +949,22 @@ IP 8.8.8.8 > 10.41.1.27: ICMP echo reply, id 7, seq 1, length 64
 - Între timp, în alt terminal a rulat `ping -c 1 8.8.8.8`; `a > b` este un pachet de la `a` către `b`.
   <kbd>Ctrl</kbd>+<kbd>C</kbd> a oprit captura.
 
-| Opțiune     | Ce face                                                            |
-| ----------- | ------------------------------------------------------------------ |
-| `-i <IF>`   | Placa pe care se ascultă (`any`: toate); `-D` listează plăcile      |
-| `-n`        | Numere în loc de nume                                              |
-| `-t`        | Fără ora pe fiecare linie                                          |
-| `-c <N>`    | Se oprește după `<N>` pachete                                      |
-| `-e`        | Adaugă adresele MAC                                                |
-| `-v`        | Mai multe detalii (tipul unui mesaj DHCP)                          |
-| `-w <FILE>` | Salvează pachetele, pentru `-r <FILE>` sau Wireshark               |
+| Opțiune     | Ce face                                                        |
+| ----------- | -------------------------------------------------------------- |
+| `-i <IF>`   | Placa pe care se ascultă (`any`: toate); `-D` listează plăcile |
+| `-n`        | Numere în loc de nume                                          |
+| `-t`        | Fără ora pe fiecare linie                                      |
+| `-c <N>`    | Se oprește după `<N>` pachete                                  |
+| `-e`        | Adaugă adresele MAC                                            |
+| `-v`        | Mai multe detalii (tipul unui mesaj DHCP)                      |
+| `-w <FILE>` | Salvează pachetele, pentru `-r <FILE>` sau Wireshark           |
 
-| Filtru                      | Ce pachete alege                                               |
-| --------------------------- | -------------------------------------------------------------- |
-| `icmp`, `arp`, `udp`, `tcp` | ale unui protocol                                              |
-| `host <IP>`                 | de la sau către o adresă                                       |
-| `port <N>`                  | de la sau către un port                                        |
-| `not`, `and`, `or`, `( )`   | combină filtre: `'host 10.88.0.11 and (icmp or arp)'`          |
+| Filtru                      | Ce pachete alege                                      |
+| --------------------------- | ----------------------------------------------------- |
+| `icmp`, `arp`, `udp`, `tcp` | ale unui protocol                                     |
+| `host <IP>`                 | de la sau către o adresă                              |
+| `port <N>`                  | de la sau către un port                               |
+| `not`, `and`, `or`, `( )`   | combină filtre: `'host 10.88.0.11 and (icmp or arp)'` |
 
 Pe placa voastră vedeți propriile pachete și broadcasturile, dar nu și pachetele colegilor: switch-ul trimite fiecare
 cadru doar către placa lui. Pachetele containerelor trec prin `podman0`. Puneți între ghilimele un filtru care conține
@@ -736,14 +974,14 @@ cadru doar către placa lui. Pachetele containerelor trec prin `podman0`. Puneț
 
 Verificați nivelurile **de jos în sus**: fiecare verificare are nevoie ca cele dinaintea ei să fi trecut.
 
-| Verificare                                            | Comandă                  | Dacă răspunsul este „nu”                         |
-| ----------------------------------------------------- | ------------------------ | ------------------------------------------------ |
-| 1. este placa conectată? (fizic, legătură de date)    | `ip -br link`            | conectați cablul, porniți Wi-Fi-ul               |
-| 2. am o adresă IP? (rețea)                            | `ip -br address`         | DHCP a eșuat: cereți din nou o adresă            |
-| 3. am un gateway implicit? (rețea)                    | `ip route`               | setările sunt greșite (laboratorul următor)      |
-| 4. răspunde Internetul? (rețea)                       | `ping -c 2 8.8.8.8`      | routerul sau furnizorul are o problemă           |
-| 5. merg numele? (aplicație: DNS)                      | `host upb.ro`            | serverul DNS este greșit sau căzut               |
-| 6. răspunde serverul? (transport, aplicație)          | `curl -I https://upb.ro` | problema este la server, nu la rețeaua voastră   |
+| Verificare                                         | Comandă                  | Dacă răspunsul este „nu”                       |
+| -------------------------------------------------- | ------------------------ | ---------------------------------------------- |
+| 1. este placa conectată? (fizic, legătură de date) | `ip -br link`            | conectați cablul, porniți Wi-Fi-ul             |
+| 2. am o adresă IP? (rețea)                         | `ip -br address`         | DHCP a eșuat: cereți din nou o adresă          |
+| 3. am un gateway implicit? (rețea)                 | `ip route`               | setările sunt greșite (laboratorul următor)    |
+| 4. răspunde Internetul? (rețea)                    | `ping -c 2 8.8.8.8`      | routerul sau furnizorul are o problemă         |
+| 5. merg numele? (aplicație: DNS)                   | `host upb.ro`            | serverul DNS este greșit sau căzut             |
+| 6. răspunde serverul? (transport, aplicație)       | `curl -I https://upb.ro` | problema este la server, nu la rețeaua voastră |
 
 ## Drumul unui pachet {/* #the-way-of-a-packet */}
 
@@ -778,35 +1016,44 @@ dar fiecare dubă are alt șofer și altă oprire următoare.
 
 ## Depanare {/* #troubleshooting */}
 
-| Problemă                                                                                          | Soluție                                                                                                                                                                                           |
-| ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ping: connect: Network is unreachable`                                                           | `ip route` nu are o linie `default`; un container pornit cu `--network none` nu are deloc placă de rețea                                                                                          |
-| `Destination Host Unreachable`                                                                    | Nimeni din rețeaua voastră nu are acea adresă (`ip neigh` arată `FAILED`)                                                                                                                          |
-| `Temporary failure in name resolution`, `Could not resolve host` sau `no servers could be reached` | DNS nu merge: verificați serverul DNS cu `resolvectl dns` (într-un container, `/etc/resolv.conf`)                                                                                                 |
-| `sudo podman run` vă cere să alegeți un registry sau nu găsește `lab09`                           | Imaginea nu a fost construită sau a fost construită fără `sudo`: rulați `sudo podman build -t lab09 .` în `~/lab09`                                                                                |
-| `toomanyrequests: You have reached your pull rate limit`                                          | Docker Hub limitează descărcările pentru fiecare adresă publică, iar tot laboratorul (sau toată casa) folosește una singură: construiți imaginea mai târziu sau, în laborator, folosiți imaginea gata făcută |
-| `the container name "pc1" is already in use` sau `requested ip address ... is already allocated`  | Un container vechi are deja acel nume sau acea adresă: `sudo podman rm -f <NAME>`                                                                                                                  |
-| `ss` pe calculatorul vostru nu arată portul unui container                                        | Fiecare container are propriile porturi: `sudo podman exec <NAME> ss -tln`                                                                                                                        |
-| `curl: (7) Failed to connect to <IP> port <PORT>`                                                 | `curl -v` spune de ce: `Connection refused` înseamnă că nu ascultă nimic acolo (un server pe `127.0.0.1` răspunde doar propriului calculator); `No route to host`, că nimeni nu are acea adresă      |
-| `Open a socket for LPF: Operation not permitted`                                                  | Porniți din nou containerul cu `--cap-add NET_ADMIN,NET_RAW`                                                                                                                                       |
-| `dhclient` repetă `DHCPDISCOVER`, apoi afișează `No DHCPOFFERS received`                          | Nu răspunde niciun server DHCP: rulează `dhcp` (`sudo podman ps`)?                                                                                                                                 |
-| `dhclient` afișează `mv: cannot move ... '/etc/resolv.conf': Device or resource busy`             | Nu e nicio problemă: podman gestionează `/etc/resolv.conf` din container, așa că `dhclient` nu îl poate înlocui                                                                                    |
-| `tcpdump` nu afișează nimic                                                                       | Placa (`sudo tcpdump -D`) sau filtrul este greșit; pachetele containerelor trec prin `podman0`                                                                                                     |
-| `tcpdump: <FILE>: Permission denied`, cu `-w`                                                     | `tcpdump` nu mai rulează ca `root` după ce pornește: scrieți fișierul în `/tmp`                                                                                                                     |
+| Problemă                                                                                           | Soluție                                                                                                                                                                                                      |
+| -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ping: connect: Network is unreachable`                                                            | `ip route` nu are o linie `default`; un container pornit cu `--network none` nu are deloc placă de rețea                                                                                                     |
+| `Destination Host Unreachable`                                                                     | Nimeni din rețeaua voastră nu are acea adresă (`ip neigh` arată `FAILED`)                                                                                                                                    |
+| `Temporary failure in name resolution`, `Could not resolve host` sau `no servers could be reached` | DNS nu merge: verificați serverul DNS cu `resolvectl dns` (într-un container, `/etc/resolv.conf`)                                                                                                            |
+| `host <NAME>` spune `not found`, dar `ping <NAME>` merge                                           | Numele este în `/etc/hosts`, pe care `host` nu îl citește: căutați-l cu `getent hosts <NAME>`                                                                                                                |
+| `sudo podman run` vă cere să alegeți un registry sau nu găsește `lab09`                            | Imaginea nu a fost construită sau a fost construită fără `sudo`: rulați `sudo podman build -t lab09 .` în `~/lab09`                                                                                          |
+| `toomanyrequests: You have reached your pull rate limit`                                           | Docker Hub limitează descărcările pentru fiecare adresă publică, iar tot laboratorul (sau toată casa) folosește una singură: construiți imaginea mai târziu sau, în laborator, folosiți imaginea gata făcută |
+| `the container name "pc1" is already in use` sau `requested ip address ... is already allocated`   | Un container vechi are deja acel nume sau acea adresă: `sudo podman rm -f <NAME>`                                                                                                                            |
+| `nc` spre un coleg așteaptă și nu ajunge nimic                                                     | Un firewall aruncă pachetele: încercați `nc` cu `127.0.0.1` pe propriul calculator, apoi spuneți-i asistentului                                                                                              |
+| `ss` pe calculatorul vostru nu arată portul unui container                                         | Fiecare container are propriile porturi: `sudo podman exec <NAME> ss -tln`                                                                                                                                   |
+| `bash: nc: command not found`, într-un container                                                   | Imaginea este mai veche decât laboratorul: `sudo podman rmi -f lab09`, apoi descărcați-o din nou, ca în [exercițiul 1](#first-steps)                                                                         |
+| `nc: getaddrinfo for host "<NAME>" ...: Name or service not known`                                 | Numele nu este nici în `/etc/hosts`, nici în DNS: adăugați-l în `/etc/hosts` din container sau folosiți adresa                                                                                               |
+| `curl: (7) Failed to connect to <IP> port <PORT>`                                                  | `curl -v` spune de ce: `Connection refused` înseamnă că nu ascultă nimic acolo (un server pe `127.0.0.1` răspunde doar propriului calculator); `No route to host`, că nimeni nu are acea adresă              |
+| `ssh: connect to host <HOST> port 22: Connection refused`                                          | Nu așteaptă niciun server SSH acolo: rulează `remote` (`sudo podman ps`)? Jurnalul lui: `sudo podman logs remote`                                                                                            |
+| `Permission denied, please try again.`                                                             | Parola greșită: `bob` are `uso2026`                                                                                                                                                                          |
+| `WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!`                                                 | Serverul are altă cheie decât cea din `~/.ssh/known_hosts`: pentru un container pornit din nou, `ssh-keygen -R <HOST>`; pe un server real, întrebați întâi administratorul                                   |
+| `Bad owner or permissions on ~/.ssh/config`                                                        | Alți utilizatori pot modifica fișierul: `chmod 600 ~/.ssh/config` și `chmod 700 ~/.ssh`                                                                                                                      |
+| `Open a socket for LPF: Operation not permitted`                                                   | Porniți din nou containerul cu `--cap-add NET_ADMIN,NET_RAW`                                                                                                                                                 |
+| `dhclient` repetă `DHCPDISCOVER`, apoi afișează `No DHCPOFFERS received`                           | Nu răspunde niciun server DHCP: rulează `dhcp` (`sudo podman ps`)?                                                                                                                                           |
+| `dhclient` afișează `mv: cannot move ... '/etc/resolv.conf': Device or resource busy`              | Nu e nicio problemă: podman gestionează `/etc/resolv.conf` din container, așa că `dhclient` nu îl poate înlocui                                                                                              |
+| `tcpdump` nu afișează nimic                                                                        | Placa (`sudo tcpdump -D`) sau filtrul este greșit; pachetele containerelor trec prin `podman0`                                                                                                               |
+| `tcpdump: <FILE>: Permission denied`, cu `-w`                                                      | `tcpdump` nu mai rulează ca `root` după ce pornește: scrieți fișierul în `/tmp`                                                                                                                              |
 
 ## Exerciții {/* #exercises */}
 
-- 🧪 [Primii pași](#first-steps) (exercițiile 1 - 13): câte o idee pe rând, în ordinea din laborator, de făcut în
+- 🧪 [Primii pași](#first-steps) (exercițiile 1 - 16): câte o idee pe rând, în ordinea din laborator, de făcut în
   laborator;
-- 🏠 [Mai departe](#going-further) (exercițiile 14 - 29): exerciții mai lungi, de făcut acasă; multe dintre ele se uită
+- 🏠 [Mai departe](#going-further) (exercițiile 17 - 40): exerciții mai lungi, de făcut acasă; multe dintre ele se uită
   la **cadrele** unui pachet, explicate în [Drumul unui pachet](#the-way-of-a-packet);
-- 📝 [Provocări](#challenges) (exercițiile 30 - 36): cele mai grele, asemănătoare celor de la examen.
+- 📝 [Provocări](#challenges) (exercițiile 41 - 49): cele mai grele, asemănătoare celor de la examen.
 
 :::danger
 
 Doar vă **uitați** la setările de rețea ale calculatorului vostru: nicio comandă `nmcli` care le schimbă, niciun
-`ip address add` sau `ip route add`, niciun `dhclient` pe calculatorul vostru. Folosiți `sudo` doar pentru `podman`,
-`ss -p` și `tcpdump`, ca să instalați pachete și ca să ștergeți fișierele salvate de `tcpdump`.
+`ip address add` sau `ip route add`, nicio modificare în `/etc/hosts`, niciun `dhclient` pe calculatorul vostru.
+Folosiți `sudo` doar pentru `podman`, `ss -p` și `tcpdump`, ca să instalați pachete și ca să ștergeți fișierele salvate
+de `tcpdump`.
 
 :::
 
@@ -821,7 +1068,7 @@ singură** idee din laborator: dacă vă blocați, citiți secțiunea de sub obi
     <small>→ [Fedora și Ubuntu](#fedora-and-ubuntu) · [Rularea containerelor](#running-containers-podman)</small>
 
     1. creați `~/lab09` și intrați în el;
-    2. afișați versiunea lui `podman`, `tcpdump` și `traceroute` și verificați că `host` există;
+    2. afișați versiunea lui `podman`, `tcpdump` și `traceroute` și verificați că `host` și `nc` există;
     3. listați imaginile lui `sudo podman`.
 
     Pe calculatoarele din laborator totul este gata. Acasă, instalați ce lipsește, apoi construiți imaginea cu
@@ -837,7 +1084,8 @@ singură** idee din laborator: dacă vă blocați, citiți secțiunea de sub obi
     <details className="reveal">
     <summary>Indiciu</summary>
 
-    Majoritatea comenzilor își afișează versiunea cu `--version`; `host` rulat singur afișează cum se folosește.
+    Majoritatea comenzilor își afișează versiunea cu `--version`; `host` rulat singur și `nc -h` afișează cum se
+    folosesc.
 
     </details>
 
@@ -845,7 +1093,7 @@ singură** idee din laborator: dacă vă blocați, citiți secțiunea de sub obi
     <summary>Verificare</summary>
 
     2. Fiecare își afișează versiunea (`podman` 5, `tcpdump` 4.99, `traceroute` 2.1); `host` singur afișează
-       `Usage: host ...`.
+       `Usage: host ...`, iar `nc -h` afișează `OpenBSD netcat ...`.
     3. `localhost/lab09` (`latest`).
 
     </details>
@@ -980,11 +1228,12 @@ singură** idee din laborator: dacă vă blocați, citiți secțiunea de sub obi
 **DNS**
 
 7. **Nume și adrese**: Transformați nume în adrese și invers și găsiți serverul DNS pe care îl întreabă calculatorul.
-    <small>→ [Nume: DNS](#names-dns)</small>
+    <small>→ [Nume: DNS](#names-dns) · [Nume fără DNS](#names-without-dns-etchosts)</small>
 
     1. găsiți adresa IPv4 și serverul de e-mail al lui `upb.ro`;
     2. găsiți serverul DNS al calculatorului vostru;
-    3. găsiți numele lui `8.8.8.8`.
+    3. găsiți numele lui `8.8.8.8`;
+    4. găsiți numele pe care calculatorul le știe fără DNS și unde caută întâi un nume.
 
     <details className="reveal">
     <summary>Verificare</summary>
@@ -992,6 +1241,8 @@ singură** idee din laborator: dacă vă blocați, citiți secțiunea de sub obi
     1. `upb.ro has address 141.85.220.33`, `mail is handled by 0 ironport.upb.ro.`
     2. `resolvectl dns`: `Link 2 (enp3s0): 10.41.1.1`.
     3. `host 8.8.8.8`: `dns.google.`
+    4. `cat /etc/hosts`: `localhost`, pentru `127.0.0.1` și `::1`; linia `hosts:` din `/etc/nsswitch.conf` începe cu
+       `files`: întâi `/etc/hosts`.
 
     </details>
 
@@ -1105,9 +1356,119 @@ singură** idee din laborator: dacă vă blocați, citiți secțiunea de sub obi
 
     </details>
 
+11. **Vorbiți cu un port**: Dați-i lui `web` un nume în `pc1`, apoi vorbiți de mână cu porturile lui, fără `curl`.
+    <small>→ [Nume fără DNS](#names-without-dns-etchosts) · [Vorbind cu un port](#talking-to-a-port-nc)</small>
+
+    ```shell-session title="a shell in pc1 (steps 1, 2, 3)"
+    [student@fedora lab09]$ sudo podman exec -it pc1 bash
+    root@pc1:/# <COMMAND>
+    ```
+
+    1. în `pc1`, dați numele `web` adresei `10.88.0.80`, apoi căutați-l cu `getent hosts` și cu `host`;
+    2. testați, după nume și fără să trimiteți nimic, dacă porturile `8080` și `8081` ale lui `web` sunt deschise;
+    3. cereți-i de mână lui `web` pagina: trimiteți `GET / HTTP/1.0` și o linie goală și afișați doar prima linie a
+       răspunsului.
+
+    <details className="reveal">
+    <summary>Indiciu</summary>
+
+    `man 5 hosts`; `man nc` (vedeți [Resurse](#resources)): căutați `-z`; `printf` înțelege `\r\n`.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    1. `echo '10.88.0.80 web' >> /etc/hosts`; `getent hosts web` afișează `10.88.0.80      web`, dar `host web` spune
+       `Host web not found`: `host` întreabă doar DNS.
+    2. `nc -zv web 8080 8081`: `Connection to web (10.88.0.80) 8080 port [tcp/http-alt] succeeded!`, apoi
+       `nc: connect to web (10.88.0.80) port 8081 (tcp) failed: Connection refused`.
+    3. `printf 'GET / HTTP/1.0\r\n\r\n' | nc web 8080 | head -1` afișează `HTTP/1.0 200 OK`.
+
+    **De ce:** `nc` trimite exact ce scrieți și nu știe niciun protocol: `curl` și browserul scriu pentru voi cererea de
+    la pasul 3.
+
+    </details>
+
+12. **Vorbiți cu colegul**: Lucrați în perechi și trimiteți mesaje între cele două calculatoare cu `nc`.
+    <small>→ [Adrese și măști](#addresses-and-masks-ip-address) · [Programe care ascultă](#listening-programs-ss) · [Vorbind cu un port](#talking-to-a-port-nc)</small>
+
+    1. găsiți-vă adresa IPv4 și spuneți-o colegului; unul dintre voi așteaptă pe portul TCP `9000`, celălalt se
+       conectează la el;
+    2. scrieți fiecare câteva linii; dintr-un al doilea terminal, listați conexiunile TCP ale portului `9000` de pe
+       calculatorul vostru;
+    3. închideți conexiunea, apoi schimbați rolurile.
+
+    Acasă, într-o mașină virtuală VirtualBox, nu aveți coleg: jucați ambele roluri în două terminale, cu adresa
+    `127.0.0.1`.
+
+    <details className="reveal">
+    <summary>Indiciu</summary>
+
+    [Exercițiul 3](#first-steps) afișează doar adresa; `man nc`: căutați `-l` și `-v`; `man ss`: căutați `-n`.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    1. `nc -l -v 9000` afișează `Listening on 0.0.0.0 9000`, apoi `Connection received on 10.41.1.28 <PORT>`, adresa
+       colegului; celălalt a rulat `nc 10.41.1.27 9000`, cu adresa primului.
+    2. Fiecare linie apare pe celălalt calculator. `ss -tn | grep 9000`: `ESTAB ... 10.41.1.27:9000 10.41.1.28:<PORT>`
+       pe cel care așteaptă; același lucru, cu capetele inversate, pe celălalt.
+    3. <kbd>Ctrl</kbd>+<kbd>C</kbd>, de oricare parte, le oprește pe ambele `nc`. `Connection refused` înseamnă că încă
+       nu așteaptă nimeni; dacă `nc` așteaptă la nesfârșit, un firewall aruncă pachetele: spuneți-i asistentului.
+
+    **De ce:** clientul a primit un port la întâmplare, serverul așteaptă pe unul fix; niciunul nu a avut nevoie de
+    `sudo`, pentru că `9000` este peste `1023`.
+
+    </details>
+
+**Conexiuni la distanță**
+
+13. **Conectare de departe**: Conectați-vă prin SSH la un container, copiați fișiere în ambele sensuri și dați-i un
+    nume scurt.
+    <small>→ [Conexiuni la distanță: SSH](#remote-connections-ssh) · [Copierea fișierelor](#copying-files-scp) · [Nume scurte: aliasuri](#short-names-aliases)</small>
+
+    1. porniți `remote`, apoi conectați-vă la el ca `bob`, afișați numele calculatorului și utilizatorul vostru și
+       întoarceți-vă;
+
+       ```bash
+       sudo podman run -d --name remote --hostname remote --ip 10.88.0.30 lab09 \
+           sh -c 'ssh-keygen -A && mkdir -p /run/sshd && exec /usr/sbin/sshd -D -e'
+       ```
+
+    2. scrieți `hello from fedora` în `~/lab09/notes.txt` și copiați-l în directorul home al lui `bob`; apoi copiați
+       `/etc/os-release` de pe `remote` în `~/lab09/remote-os-release` și afișați-i `PRETTY_NAME`;
+    3. creați aliasul `remote` pentru `bob` la `10.88.0.30` și listați directorul home al lui `bob` cu **o singură**
+       comandă `ssh` care îl folosește.
+
+    <details className="reveal">
+    <summary>Indiciu</summary>
+
+    Parola lui `bob` este `uso2026`. `man scp`: căutați `host:`; `man ssh_config`: căutați `HostName`;
+    `mkdir -m 700 -p ~/.ssh` dacă nu există.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    1. `ssh bob@10.88.0.30` întreabă prima dată de cheia serverului; promptul devine `bob@remote:~$`; `hostname`
+       afișează `remote`, `whoami` afișează `bob`; `exit` afișează `Connection to 10.88.0.30 closed.`
+    2. `scp notes.txt bob@10.88.0.30:` și `scp bob@10.88.0.30:/etc/os-release remote-os-release` afișează `100%`;
+       `grep PRETTY remote-os-release`: `PRETTY_NAME="Debian GNU/Linux 13 (trixie)"`.
+    3. `~/.ssh/config` are `Host remote`, `HostName 10.88.0.30` și `User bob`; `ssh remote ls` cere doar parola și
+       afișează `notes.txt`.
+
+    **De ce:** aliasul îi dă lui `ssh` adresa și utilizatorul; cheia lui `10.88.0.30` este deja cunoscută, așa că
+    `ssh remote` nu mai întreabă de ea.
+
+    </details>
+
 **Cererea unei adrese**
 
-11. **O adresă de la DHCP**: Jucați rolul unui client DHCP: cereți o adresă serverului de exercițiu și urmăriți cum
+14. **O adresă de la DHCP**: Jucați rolul unui client DHCP: cereți o adresă serverului de exercițiu și urmăriți cum
     răspunde serverul.
     <small>→ [Lucrul într-un container](#working-in-a-container) · [Cererea unei adrese](#asking-for-an-address-dhclient)</small>
 
@@ -1159,7 +1520,7 @@ singură** idee din laborator: dacă vă blocați, citiți secțiunea de sub obi
 
 **Capturarea pachetelor**
 
-12. **Urmăriți pachetele**: Vedeți cum trec ping-urile lui `pc1` prin `podman0`, apoi prin placa voastră.
+15. **Urmăriți pachetele**: Vedeți cum trec ping-urile lui `pc1` prin `podman0`, apoi prin placa voastră.
     <small>→ [Lucrul într-un container](#working-in-a-container) · [Capturarea pachetelor](#capturing-packets-tcpdump)</small>
 
     ![Cele două locuri în care se capturează ping-ul lui pc1](./images/ex-capture.svg)
@@ -1194,7 +1555,7 @@ singură** idee din laborator: dacă vă blocați, citiți secțiunea de sub obi
 
 **Recapitulare**
 
-13. **Recapitulare: nu merge Internetul?**: Găsiți ce s-a stricat în rețeaua unui container, verificând nivelurile de
+16. **Recapitulare: nu merge Internetul?**: Găsiți ce s-a stricat în rețeaua unui container, verificând nivelurile de
     jos în sus.
     <small>→ [Lucrul într-un container](#working-in-a-container) · [Nu merge Internetul?](#no-internet)</small>
 
@@ -1230,12 +1591,12 @@ singură** idee din laborator: dacă vă blocați, citiți secțiunea de sub obi
 ### 🏠 Mai departe {/* #going-further */}
 
 Fiecare exercițiu începe cu **obiectivul** lui; comenzile le alegeți voi. La final, verificați obiectivul însuși, nu
-doar că fiecare comandă a mers. Exercițiile folosesc `pc1`, `web`, `dhcp` și `client` din Primii pași; dacă nu mai
-există, porniți-le din nou cu comenzile din exercițiile 9, 10 și 11.
+doar că fiecare comandă a mers. Exercițiile folosesc `pc1`, `web`, `dhcp`, `client` și `remote` din Primii pași; dacă
+nu mai există, porniți-le din nou cu comenzile din exercițiile 9, 10, 13 și 14.
 
 **Plăci și adrese**
 
-14. **Câte o valoare**: Un script are nevoie de o singură valoare, nu de un tabel. Afișați fiecare valoare de mai jos
+17. **Câte o valoare**: Un script are nevoie de o singură valoare, nu de un tabel. Afișați fiecare valoare de mai jos
     cu o singură linie de comandă și nimic altceva. <small>→ [Afișarea unei singure valori](#printing-one-value)</small>
 
     1. adresa MAC a plăcii Ethernet, din rezultatul lui `ip`;
@@ -1273,7 +1634,7 @@ există, porniți-le din nou cu comenzile din exercițiile 9, 10 și 11.
 
     </details>
 
-15. **Reală sau inventată?**: O placă virtuală primește o adresă MAC inventată, a cărei a doua cifră hexazecimală este
+18. **Reală sau inventată?**: O placă virtuală primește o adresă MAC inventată, a cărei a doua cifră hexazecimală este
     `2`, `6`, `a` sau `e`. Aflați ce plăci au adrese inventate și cine a fabricat placa voastră.
     <small>→ [Plăci de rețea](#network-cards) · [Adrese și măști](#addresses-and-masks-ip-address) · [Adrese speciale](#special-addresses)</small>
 
@@ -1299,7 +1660,7 @@ există, porniți-le din nou cu comenzile din exercițiile 9, 10 și 11.
 
     </details>
 
-16. **Măști pe hârtie**: La examen, măștile se calculează de mână. Pentru fiecare adresă, scrieți **întâi** rețeaua,
+19. **Măști pe hârtie**: La examen, măștile se calculează de mână. Pentru fiecare adresă, scrieți **întâi** rețeaua,
     broadcastul, prima și ultima adresă de calculator și câte calculatoare încap; apoi verificați cu `ipcalc`.
     <small>→ [Adrese și măști](#addresses-and-masks-ip-address) · [Calculul rețelei](#computing-the-network)</small>
 
@@ -1329,7 +1690,7 @@ există, porniți-le din nou cu comenzile din exercițiile 9, 10 și 11.
 
 **Drumul unui pachet**
 
-17. **Următorul salt**: `bob` spune că un ping la `8.8.8.8` pleacă spre adresa MAC a lui `8.8.8.8`. Arătați-i că
+20. **Următorul salt**: `bob` spune că un ping la `8.8.8.8` pleacă spre adresa MAC a lui `8.8.8.8`. Arătați-i că
     greșește și urmăriți un ping al lui `pc1` prin calculatorul vostru. <small>→ [Drumul unui pachet](#the-way-of-a-packet)</small>
 
     1. capturați un cadru ICMP de pe placa voastră, cu adresele lui MAC, în timp ce dați ping la `8.8.8.8`, apoi la
@@ -1356,7 +1717,7 @@ există, porniți-le din nou cu comenzile din exercițiile 9, 10 și 11.
 
     </details>
 
-18. **ARP pe fir**: Urmăriți cum cere `pc1` o adresă MAC, o dată cu răspuns și o dată fără.
+21. **ARP pe fir**: Urmăriți cum cere `pc1` o adresă MAC, o dată cu răspuns și o dată fără.
     <small>→ [Vecini](#neighbors-ip-neigh)</small>
 
     1. într-un al doilea terminal, capturați cadrele ARP de pe `podman0`, cu adresele lor MAC;
@@ -1372,7 +1733,7 @@ există, porniți-le din nou cu comenzile din exercițiile 9, 10 și 11.
 
     </details>
 
-19. **Rutele unui container**: Pentru `pc1`, laboratorul este „altă rețea”. Ghiciți **întâi** cum ajunge `pc1` la
+22. **Rutele unui container**: Pentru `pc1`, laboratorul este „altă rețea”. Ghiciți **întâi** cum ajunge `pc1` la
     fiecare adresă, apoi verificați. <small>→ [Tabela de rutare](#the-routing-table-ip-route) · [Routerele de pe drum](#the-routers-on-the-way-traceroute)</small>
 
     1. în `pc1`, întrebați nucleul despre `10.88.0.80`, `10.41.1.27` (calculatorul vostru) și `8.8.8.8`;
@@ -1389,7 +1750,7 @@ există, porniți-le din nou cu comenzile din exercițiile 9, 10 și 11.
 
     </details>
 
-20. **`traceroute` de mână**: Găsiți primele două routere cu `ping` și un TTL mic.
+23. **`traceroute` de mână**: Găsiți primele două routere cu `ping` și un TTL mic.
     <small>→ [Routerele de pe drum](#the-routers-on-the-way-traceroute)</small>
 
     1. dați o dată ping la `8.8.8.8` cu un TTL de `1`, apoi de `2`, de pe calculatorul vostru și din `pc1`.
@@ -1411,7 +1772,7 @@ există, porniți-le din nou cu comenzile din exercițiile 9, 10 și 11.
 
 **DNS**
 
-21. **Mai multe înregistrări**: Găsiți înregistrările pe care `host` nu le afișează implicit.
+24. **Mai multe înregistrări**: Găsiți înregistrările pe care `host` nu le afișează implicit.
     <small>→ [Nume: DNS](#names-dns)</small>
 
     1. găsiți adresa IPv6 a lui `google.com`, serverele de e-mail ale lui `gmail.com` și serverele DNS ale lui `upb.ro`;
@@ -1426,7 +1787,7 @@ există, porniți-le din nou cu comenzile din exercițiile 9, 10 și 11.
 
     </details>
 
-22. **Serviciul DNS al calculatorului vostru**: Pe Fedora, programele nu întreabă direct serverul DNS al rețelei.
+25. **Serviciul DNS al calculatorului vostru**: Pe Fedora, programele nu întreabă direct serverul DNS al rețelei.
     Aflați pe cine întreabă. <small>→ [Nume: DNS](#names-dns)</small>
 
     1. găsiți programul care ascultă pe portul `53`;
@@ -1444,9 +1805,43 @@ există, porniți-le din nou cu comenzile din exercițiile 9, 10 și 11.
 
     </details>
 
+26. **Nume alese de voi**: `grace` vrea ca `pc1` să nu mai ajungă la `ifconfig.me`, iar colegii ei să deschidă `web`
+    sub numele `www.lab`. Faceți asta doar cu `/etc/hosts`. <small>→ [Nume fără DNS](#names-without-dns-etchosts) ·
+    [Rularea containerelor](#running-containers-podman)</small>
+
+    1. în `pc1`, trimiteți numele `ifconfig.me` la `0.0.0.0`; apoi încercați să deschideți `https://ifconfig.me` și
+       întrebați-l pe `host`;
+    2. dați-i lui `web` un al doilea nume, `www.lab`, și cereți-i după acest nume antetele paginii;
+    3. porniți un container `pc2`, la `10.88.0.14`, care îl știe pe `web` de la început, fără să-i modificați vreun
+       fișier; afișați-i `/etc/hosts`;
+    4. ștergeți linia lui `ifconfig.me` din `/etc/hosts` al lui `pc1`, întâi cu `sed -i`, apoi fără el.
+
+    <details className="reveal">
+    <summary>Indiciu</summary>
+
+    `man 5 hosts`; `man podman-run`: căutați `--add-host`; `>` scrie într-un fișier care există deja.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    1. `echo '0.0.0.0 ifconfig.me' >> /etc/hosts`; `curl https://ifconfig.me` spune `Failed to connect to ifconfig.me
+       port 443`, dar `host ifconfig.me` afișează în continuare adresa reală.
+    2. `echo '10.88.0.80 www.lab' >> /etc/hosts`; `curl -I http://www.lab:8080`: `HTTP/1.0 200 OK`.
+    3. `sudo podman run -d --name pc2 --hostname pc2 --ip 10.88.0.14 --add-host web:10.88.0.80 lab09 sleep infinity`;
+       `sudo podman exec pc2 cat /etc/hosts` are o linie pentru `web` și una pentru `pc2` însuși.
+    4. `sed -i '/ifconfig.me/d' /etc/hosts` spune `Device or resource busy`; `grep -v ifconfig.me /etc/hosts > /tmp/h`,
+       apoi `cat /tmp/h > /etc/hosts`, merge: `curl -s https://ifconfig.me` afișează din nou adresa publică.
+
+    **De ce:** o blocare în `/etc/hosts` oprește programele, nu și DNS. Podman montează `/etc/hosts` în container:
+    puteți scrie în el, dar `sed -i` înlocuiește fișierul cu unul nou, iar un fișier montat nu poate fi înlocuit.
+
+    </details>
+
 **Porturi și conexiuni**
 
-23. **Cele două capete ale unei conexiuni**: Țineți deschisă o conexiune de la `pc1` la `web` și priviți-o de la
+27. **Cele două capete ale unei conexiuni**: Țineți deschisă o conexiune de la `pc1` la `web` și priviți-o de la
     ambele capete. <small>→ [Programe care ascultă](#listening-programs-ss)</small>
 
     1. într-un shell din `pc1`, deschideți o conexiune cu `exec 3<>/dev/tcp/10.88.0.80/8080`;
@@ -1474,7 +1869,7 @@ există, porniți-le din nou cu comenzile din exercițiile 9, 10 și 11.
 
     </details>
 
-24. **Refuzat sau tăcere?**: `carol` nu poate deschide o pagină. Aflați cum vede un client un port închis și o adresă pe
+28. **Refuzat sau tăcere?**: `carol` nu poate deschide o pagină. Aflați cum vede un client un port închis și o adresă pe
     care nu o are nimeni. <small>→ [Porturi](#ports-tcp-and-udp) · [Capturarea pachetelor](#capturing-packets-tcpdump)</small>
 
     1. capturați pachetele TCP de pe `podman0`;
@@ -1488,9 +1883,192 @@ există, porniți-le din nou cu comenzile din exercițiile 9, 10 și 11.
 
     </details>
 
+29. **TCP sau UDP?**: `dave` spune că UDP este TCP fără verificări. Urmăriți diferența pe fir, cu trei terminale:
+    captura, `web` și `pc1`. <small>→ [Porturi](#ports-tcp-and-udp) ·
+    [Vorbind cu un port](#talking-to-a-port-nc) · [Capturarea pachetelor](#capturing-packets-tcpdump)</small>
+
+    1. capturați pachetele portului `9000` pe `podman0`;
+    2. puneți-l pe `web` să aștepte pe portul TCP `9000`, conectați-vă din `pc1`, trimiteți `hello`, apoi închideți
+       conexiunea;
+    3. faceți același lucru prin UDP;
+    4. comparați: ce pachete au trecut înainte de `hello` și ce pachete după final?
+
+    <details className="reveal">
+    <summary>Indiciu</summary>
+
+    `man nc`: căutați `-u`; `man pcap-filter`: căutați `port`.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    1. `sudo tcpdump -i podman0 -n -t port 9000`.
+    2. `nc -l 9000` în `web`, `nc web 9000` în `pc1`: `Flags [S]` de la `pc1`, `Flags [S.]` de la `web` și `Flags [.]`
+       de la `pc1`, apoi `hello` în `Flags [P.] ... length 6`, apoi câte un `Flags [F.]` de la fiecare parte la final.
+    3. `nc -u -l 9000` și `nc -u web 9000`: doar `IP 10.88.0.11.<PORT> > 10.88.0.80.9000: UDP, length 6`.
+    4. TCP a deschis conexiunea cu 3 pachete (_handshake_-ul), a confirmat datele și a închis-o; UDP a trimis o
+       datagramă și nimic altceva.
+
+    </details>
+
+30. **Un fișier prin rețea**: `bob` nu are altă unealtă decât `nc`. Copiați `/etc/os-release` din `pc1` în
+    `/tmp/os-release` din `web` și dovediți că copia este identică.
+    <small>→ [Vorbind cu un port](#talking-to-a-port-nc) · [Lucrul într-un container](#working-in-a-container)</small>
+
+    1. puneți-l pe `web` să aștepte pe portul `9001` și să scrie ce primește în `/tmp/os-release` din `web`;
+    2. trimiteți fișierul din `pc1`, astfel încât ambele `nc` să se termine singure la sfârșitul fișierului;
+    3. comparați hash-urile celor două fișiere.
+
+    <details className="reveal">
+    <summary>Indiciu</summary>
+
+    Redirectarea trebuie să ruleze **în** `web`: într-un shell din `web`, nu după `sudo podman exec`. `man nc`: căutați
+    `-N`; `man sha256sum`.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    1. Într-un shell din `web`: `nc -l 9001 > /tmp/os-release`.
+    2. `nc -N web 9001 < /etc/os-release`; fără `-N`, amândouă așteaptă până la <kbd>Ctrl</kbd>+<kbd>C</kbd>.
+    3. `sha256sum /etc/os-release` în `pc1` și `sha256sum /tmp/os-release` în `web` afișează același hash.
+
+    **De ce:** `nc` transportă octeți și nu știe nimic despre fișiere: shell-ul deschide fișierul la fiecare capăt, ca
+    în laboratorul 03.
+
+    </details>
+
+**SSH**
+
+31. **Chei, nu parole**: `erin` s-a săturat să scrie parola lui `bob`. Conectați-vă la `remote` cu cheia voastră SSH
+    și dovediți că nu s-a folosit nicio parolă. <small>→ [Conectarea](#logging-in-ssh) ·
+    [Lucrul cu GitHub](/docs/labs/07#working-with-github)</small>
+
+    1. verificați că aveți o cheie SSH (din laboratorul 07); dacă nu, creați una;
+    2. puneți cheia voastră publică pe `remote`, pentru `bob`;
+    3. rulați `hostname` pe `remote`, **interzicându-i** lui `ssh` să ceară parola;
+    4. afișați `~/.ssh/authorized_keys` al lui `bob` și comparați-l cu cheia voastră publică.
+
+    <details className="reveal">
+    <summary>Indiciu</summary>
+
+    `ls ~/.ssh`; `man ssh-copy-id`; `man ssh_config`: căutați `PasswordAuthentication`; `ssh -o <OPTION>=<VALUE>`.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    1. `ls ~/.ssh` arată `id_ed25519` și `id_ed25519.pub`; altfel, `ssh-keygen -t ed25519`, ca în laboratorul 07.
+    2. `ssh-copy-id remote` cere parola o dată și se termină cu `Number of key(s) added: 1`.
+    3. `ssh -o PasswordAuthentication=no remote hostname` afișează `remote`, fără nicio întrebare.
+    4. `ssh remote cat .ssh/authorized_keys` afișează aceeași linie ca `cat ~/.ssh/id_ed25519.pub`.
+
+    **De ce:** serverul păstrează doar cheia voastră **publică**; cea privată nu părăsește niciodată calculatorul
+    vostru.
+
+    </details>
+
+32. **O față nouă**: `mallory` ar putea porni un server la adresa lui `remote` și să aștepte parola voastră. Vedeți cum
+    observă `ssh` că serverul s-a schimbat. <small>→ [Conectarea](#logging-in-ssh)</small>
+
+    1. ștergeți `remote` și porniți-l din nou cu aceeași comandă;
+    2. conectați-vă cu `ssh remote`: ce spune `ssh` și ce linie din ce fișier numește?
+    3. faceți-l pe `ssh` să uite cheia veche, apoi conectați-vă din nou.
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    2. `WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!`, apoi `Offending ED25519 key in
+       /home/student/.ssh/known_hosts:<N>`; `ssh` se oprește și nu cere parola.
+    3. `ssh-keygen -R 10.88.0.30`; `ssh remote` întreabă din nou de cheie, apoi cere parola: nici containerul nou nu
+       are cheia voastră în `authorized_keys`.
+
+    **De ce:** `ssh` nu poate deosebi un container nou de un atacator. Pe un server real, întrebați-l pe administrator
+    înainte să rulați `ssh-keygen -R`.
+
+    </details>
+
+33. **Ce se vede pe fir**: `grace` spune că `nc` este la fel de bun ca `ssh`. Arătați-i ce ar putea citi din fiecare un
+    coleg cu `tcpdump`. <small>→ [Capturarea pachetelor](#capturing-packets-tcpdump) ·
+    [Vorbind cu un port](#talking-to-a-port-nc) · [Conexiuni la distanță: SSH](#remote-connections-ssh)</small>
+
+    1. capturați pachetele portului `9000` pe `podman0`, afișându-le conținutul ca text, în timp ce `pc1` îi trimite
+       lui `web` `my password is uso2026` cu `nc`;
+    2. capturați pachetele portului `22` în timp ce rulați `ssh remote hostname`;
+    3. ce text puteți citi în fiecare captură?
+
+    <details className="reveal">
+    <summary>Indiciu</summary>
+
+    `man tcpdump`: căutați `-A`.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    1. `sudo tcpdump -i podman0 -n -A port 9000`: `my password is uso2026`, în clar.
+    2. `sudo tcpdump -i podman0 -n -A port 22`.
+    3. Cu `nc`, tot mesajul; cu `ssh`, doar prima linie a fiecărei părți, de exemplu `SSH-2.0-OpenSSH_...`, apoi octeți
+       fără sens: restul este criptat.
+
+    </details>
+
+34. **Lucru de departe**: `dave` trebuie să verifice `remote` fără să rămână conectat. Rulați comenzi pe el de pe
+    calculatorul vostru. <small>→ [Conectarea](#logging-in-ssh) · [Copierea fișierelor](#copying-files-scp) ·
+    [Capcana redirectării](/docs/labs/05#the-redirect-trap)</small>
+
+    1. numărați liniile din `/etc/passwd` de pe `remote` cu o singură comandă `ssh`; apoi încercați
+       `ssh remote wc -l < /etc/passwd`: al cui fișier l-a numărat?
+    2. listați conexiunile TCP ale lui `remote`, cu `ssh`: ce adresă vede `remote` pentru calculatorul vostru?
+    3. creați `~/lab09/photos` cu fișierele `cat.jpg`, `dog.jpg` și `fish.jpg`, copiați tot directorul pe `remote` și
+       listați-l acolo;
+    4. copiați `notes.txt` pe `remote` ca `copy2.txt`, **fără** `scp`.
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    1. `ssh remote wc -l /etc/passwd`: fișierul lui `remote`; `ssh remote wc -l < /etc/passwd` a numărat fișierul
+       **vostru**: shell-ul vostru a făcut redirectarea, înainte să pornească `ssh`.
+    2. `ssh remote ss -tn`: `ESTAB ... 10.88.0.30:22 10.88.0.1:<PORT>`: calculatorul vostru, prin `podman0`.
+    3. `scp -r photos remote:`; `ssh remote ls photos`: `cat.jpg  dog.jpg  fish.jpg`.
+    4. `ssh remote 'cat > copy2.txt' < notes.txt`: shell-ul vostru trimite fișierul, `cat` de pe `remote` îl scrie;
+       `ssh remote cat copy2.txt` afișează `hello from fedora`.
+
+    </details>
+
+35. **Altă ușă**: Administratorul lui `remote` deschide un al doilea server SSH, pe portul `2222`. Folosiți-l de pe
+    calculatorul vostru, după adresă și după alias. <small>→ [Conectarea](#logging-in-ssh) ·
+    [Copierea fișierelor](#copying-files-scp) · [Nume scurte: aliasuri](#short-names-aliases)</small>
+
+    1. porniți al doilea server, apoi listați porturile TCP care așteaptă pe `remote`:
+
+       ```bash
+       sudo podman exec -d remote /usr/sbin/sshd -D -e -p 2222
+       ```
+
+    2. rulați `hostname` pe `remote` prin portul `2222`, apoi copiați `notes.txt` prin el, ca `copy3.txt`;
+    3. creați aliasul `remote2222` și folosiți-l pentru `ssh` și pentru `scp`;
+    4. aflați cum numește `~/.ssh/known_hosts` serverul de pe portul `2222`.
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    1. `ssh remote ss -tln`: `0.0.0.0:22` și `0.0.0.0:2222`.
+    2. `ssh -p 2222 bob@10.88.0.30 hostname`: `remote`, după o întrebare despre cheie; `scp -P 2222 notes.txt
+       bob@10.88.0.30:copy3.txt`.
+    3. Un bloc `Host remote2222`, cu `HostName 10.88.0.30`, `User bob` și `Port 2222`; `ssh remote2222 hostname`,
+       `scp notes.txt remote2222:`.
+    4. `grep 2222 ~/.ssh/known_hosts`: `[10.88.0.30]:2222`: un server este o pereche dintre o adresă și un port.
+
+    </details>
+
 **DHCP**
 
-25. **Închirierea**: `dave` vrea să știe ce a dat serverul DHCP și pentru cât timp. Citiți închirierea lui `client`, de
+36. **Închirierea**: `dave` vrea să știe ce a dat serverul DHCP și pentru cât timp. Citiți închirierea lui `client`, de
     la ambele capete. <small>→ [Cererea unei adrese](#asking-for-an-address-dhclient)</small>
 
     1. în `client`, afișați fișierul cu închirieri (dacă `client` a fost repornit, cereți întâi o adresă);
@@ -1518,7 +2096,7 @@ există, porniți-le din nou cu comenzile din exercițiile 9, 10 și 11.
 
     </details>
 
-26. **DHCP pe fir**: Urmăriți o conversație DHCP completă, apoi citiți-i câmpurile în Wireshark.
+37. **DHCP pe fir**: Urmăriți o conversație DHCP completă, apoi citiți-i câmpurile în Wireshark.
     <small>→ [Cererea unei adrese](#asking-for-an-address-dhclient) · [Capturarea pachetelor](#capturing-packets-tcpdump)</small>
 
     1. într-un al doilea terminal, capturați cu detalii pachetele DHCP de pe `podman0`; în `client`, ștergeți fișierul
@@ -1548,7 +2126,7 @@ există, porniți-le din nou cu comenzile din exercițiile 9, 10 și 11.
 
 **Capturare**
 
-27. **Ce vă arată switch-ul**: Aflați ce cadre ajung la placa voastră.
+38. **Ce vă arată switch-ul**: Aflați ce cadre ajung la placa voastră.
     <small>→ [Capturarea pachetelor](#capturing-packets-tcpdump)</small>
 
     1. capturați 50 de cadre de pe placa voastră, cu adresele lor MAC, și numărați-le după destinație.
@@ -1572,7 +2150,7 @@ există, porniți-le din nou cu comenzile din exercițiile 9, 10 și 11.
 
 **Depanare**
 
-28. **De jos în sus**: `erin` spune că în `pc1` nu merge Internetul. Arătați-i că merge, nivel cu nivel.
+39. **De jos în sus**: `erin` spune că în `pc1` nu merge Internetul. Arătați-i că merge, nivel cu nivel.
     <small>→ [Nu merge Internetul?](#no-internet)</small>
 
     1. în `pc1`, rulați în ordine cele șase verificări din [Nu merge Internetul?](#no-internet) și notați nivelul
@@ -1590,17 +2168,21 @@ există, porniți-le din nou cu comenzile din exercițiile 9, 10 și 11.
 
 **Curățenie**
 
-29. **Curățenie**: Ștergeți tot ce a creat acest laborator.
+40. **Curățenie**: Ștergeți tot ce a creat acest laborator.
 
-    1. ștergeți containerele `pc1`, `web`, `dhcp` și `client`, apoi imaginea `lab09` (păstreaz-o dacă
+    1. ștergeți containerele `pc1`, `pc2`, `web`, `dhcp`, `client` și `remote`, apoi imaginea `lab09` (păstrați-o dacă
        faceți Provocările, care folosesc și ele `lab09`);
-    2. ștergeți `~/lab09` și `/tmp/dhcp.pcap`, care aparține utilizatorului `tcpdump`.
+    2. ștergeți `~/lab09` și `/tmp/dhcp.pcap`, care aparține utilizatorului `tcpdump`;
+    3. scoateți blocurile `remote` și `remote2222` din `~/.ssh/config` și cheile lui `10.88.0.30` din
+       `~/.ssh/known_hosts`; păstrați cheia voastră SSH.
 
     <details className="reveal">
     <summary>Verificare</summary>
 
     1. `sudo podman ps -a` și `sudo podman images` afișează doar antetul; `podman0` a dispărut.
     2. `ls ~/lab09 /tmp/dhcp.pcap` afișează de două ori `No such file or directory`.
+    3. `grep remote ~/.ssh/config` nu afișează nimic; după `ssh-keygen -R 10.88.0.30` și
+       `ssh-keygen -R '[10.88.0.30]:2222'`, `grep 10.88.0.30 ~/.ssh/known_hosts` nu afișează nimic.
 
     </details>
 
@@ -1613,9 +2195,11 @@ la configurația de mai jos; rulați-o din nou ca să o luați de la capăt:
 ```bash
 mkdir -p ~/exam
 cd ~/exam
-sudo podman rm -f -t 0 pc1 web dhcp client lost exam-a exam-b exam-c exam-web exam-dhcp exam-nonet \
-    exam-nodns exam-local &> /dev/null
-sudo podman image exists lab09 || { sudo podman pull ghcr.io/upb-cs-iso/lab09:latest &&
+sudo podman rm -f -t 0 pc1 pc2 web dhcp client lost remote exam-a exam-b exam-c exam-web exam-dhcp exam-nonet \
+    exam-nodns exam-local exam-ssh &> /dev/null
+ssh-keygen -R '[10.88.0.28]:2200' &> /dev/null
+{ sudo podman image exists lab09 && sudo podman run --rm lab09 test -x /usr/bin/nc; } ||
+    { sudo podman pull ghcr.io/upb-cs-iso/lab09:latest &&
     sudo podman tag ghcr.io/upb-cs-iso/lab09:latest lab09 &&
     sudo podman untag localhost/lab09:latest ghcr.io/upb-cs-iso/lab09:latest; }
 run() { sudo podman run -d --name "$1" --hostname "$1" "${@:2}" > /dev/null; }
@@ -1628,19 +2212,22 @@ run exam-dhcp --ip 10.88.0.25 --cap-add NET_ADMIN,NET_RAW lab09 dnsmasq -d --con
 run exam-nonet --network none lab09 sleep infinity
 run exam-nodns --ip 10.88.0.26 --dns 192.0.2.53 lab09 sleep infinity
 run exam-local --ip 10.88.0.27 lab09 python3 -m http.server --bind 127.0.0.1 8080
+run exam-ssh --ip 10.88.0.28 lab09 sh -c 'ssh-keygen -A && mkdir -p /run/sshd && date +%N > /home/bob/secret.txt &&
+    exec /usr/sbin/sshd -D -e -p 2200'
 sudo podman ps --format '{{.Names}}'
 ```
 
 La final, faceți curățenie:
 
 ```bash
-sudo podman rm -f -t 0 exam-a exam-b exam-c exam-web exam-dhcp exam-nonet exam-nodns exam-local
+sudo podman rm -f -t 0 exam-a exam-b exam-c exam-web exam-dhcp exam-nonet exam-nodns exam-local exam-ssh
+ssh-keygen -R '[10.88.0.28]:2200'    # and remove the block exam from ~/.ssh/config
 sudo podman rmi lab09    # doar acasă: pe calculatoarele din laborator, păstrați imaginea
 rm -rf ~/exam
 sudo rm -f /tmp/exam-ping.pcap
 ```
 
-30. **Un raport de rețea**: Scrieți `~/exam/netinfo.sh`, care afișează cele patru valori de care are nevoie
+41. **Un raport de rețea**: Scrieți `~/exam/netinfo.sh`, care afișează cele patru valori de care are nevoie
     calculatorul vostru, câte una pe linie:
 
     ```
@@ -1663,7 +2250,7 @@ sudo rm -f /tmp/exam-ping.pcap
 
     </details>
 
-31. **Ghiciți ruta**: Scrieți pe hârtie cum trimite `exam-a` un pachet către fiecare adresă: **direct**, **prin** un
+42. **Ghiciți ruta**: Scrieți pe hârtie cum trimite `exam-a` un pachet către fiecare adresă: **direct**, **prin** un
     gateway, **local** (către el însuși) sau **către toți** (un broadcast). Demonstrați fiecare răspuns cu o singură
     comandă în `exam-a`.
 
@@ -1673,19 +2260,19 @@ sudo rm -f /tmp/exam-ping.pcap
     <details className="reveal">
     <summary>Verificare</summary>
 
-    | Adresă                | Răspuns                | `sudo podman exec exam-a ip route get <ADDRESS>` începe cu |
-    | --------------------- | ---------------------- | ---------------------------------------------------------- |
-    | `10.88.0.22`          | direct                 | `10.88.0.22 dev eth0 src 10.88.0.21`                       |
-    | `10.88.0.1`           | direct                 | `10.88.0.1 dev eth0 src 10.88.0.21`                        |
-    | `10.89.0.5`           | prin `10.88.0.1`       | `10.89.0.5 via 10.88.0.1 dev eth0`                         |
-    | calculatorul vostru   | prin `10.88.0.1`       | `10.41.1.27 via 10.88.0.1 dev eth0`                        |
-    | `8.8.8.8`             | prin `10.88.0.1`       | `8.8.8.8 via 10.88.0.1 dev eth0`                           |
-    | `127.0.0.1`           | local                  | `local 127.0.0.1 dev lo`                                   |
-    | `10.88.255.255`       | direct, către toți     | `broadcast 10.88.255.255 dev eth0 src 10.88.0.21`          |
+    | Adresă              | Răspuns            | `sudo podman exec exam-a ip route get <ADDRESS>` începe cu |
+    | ------------------- | ------------------ | ---------------------------------------------------------- |
+    | `10.88.0.22`        | direct             | `10.88.0.22 dev eth0 src 10.88.0.21`                       |
+    | `10.88.0.1`         | direct             | `10.88.0.1 dev eth0 src 10.88.0.21`                        |
+    | `10.89.0.5`         | prin `10.88.0.1`   | `10.89.0.5 via 10.88.0.1 dev eth0`                         |
+    | calculatorul vostru | prin `10.88.0.1`   | `10.41.1.27 via 10.88.0.1 dev eth0`                        |
+    | `8.8.8.8`           | prin `10.88.0.1`   | `8.8.8.8 via 10.88.0.1 dev eth0`                           |
+    | `127.0.0.1`         | local              | `local 127.0.0.1 dev lo`                                   |
+    | `10.88.255.255`     | direct, către toți | `broadcast 10.88.255.255 dev eth0 src 10.88.0.21`          |
 
     </details>
 
-32. **Trei containere stricate**: `exam-nonet` și `exam-nodns` nu pot deschide `https://upb.ro`, iar `exam-a` nu poate
+43. **Trei containere stricate**: `exam-nonet` și `exam-nodns` nu pot deschide `https://upb.ro`, iar `exam-a` nu poate
     deschide portul `8080` al lui `exam-local`. Pentru fiecare, găsiți **prima** verificare din
     [Nu merge Internetul?](#no-internet) care eșuează, nivelul ei și cauza, împreună cu comanda care o demonstrează. Nu
     le reparați.
@@ -1693,15 +2280,15 @@ sudo rm -f /tmp/exam-ping.pcap
     <details className="reveal">
     <summary>Verificare</summary>
 
-    | Container    | Prima verificare care eșuează                                   | Nivel                                         | Cauza și dovada                                                                  |
-    | ------------ | --------------------------------------------------------------- | --------------------------------------------- | -------------------------------------------------------------------------------- |
-    | `exam-nonet` | 1, placa                                                        | fizic, legătură de date                       | doar `lo`, nicio placă de rețea (`--network none`): `ip -br link`                |
-    | `exam-nodns` | 5, numele                                                       | aplicație                                     | serverul DNS `192.0.2.53` nu răspunde: `/etc/resolv.conf`, `host upb.ro`         |
-    | `exam-local` | 6, serverul: `ping 10.88.0.27` merge, `curl` este refuzat       | transport sau aplicație (ambele sunt corecte) | ascultă doar pe `127.0.0.1:8080`: `sudo podman exec exam-local ss -tln`          |
+    | Container    | Prima verificare care eșuează                             | Nivel                                         | Cauza și dovada                                                          |
+    | ------------ | --------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------ |
+    | `exam-nonet` | 1, placa                                                  | fizic, legătură de date                       | doar `lo`, nicio placă de rețea (`--network none`): `ip -br link`        |
+    | `exam-nodns` | 5, numele                                                 | aplicație                                     | serverul DNS `192.0.2.53` nu răspunde: `/etc/resolv.conf`, `host upb.ro` |
+    | `exam-local` | 6, serverul: `ping 10.88.0.27` merge, `curl` este refuzat | transport sau aplicație (ambele sunt corecte) | ascultă doar pe `127.0.0.1:8080`: `sudo podman exec exam-local ss -tln`  |
 
     </details>
 
-33. **Găsiți serverul**: `exam-web` rulează un server web pe un port între `5000` și `5999`. Găsiți-l **din `exam-a`**,
+44. **Găsiți serverul**: `exam-web` rulează un server web pe un port între `5000` și `5999`. Găsiți-l **din `exam-a`**,
     fără să vă uitați în `exam-web` (fără `podman ps`, `inspect`, `logs` sau `exec exam-web`). Scrieți-l în
     `~/exam/port.txt` și explicați de ce `ss` de pe calculatorul vostru nu îl arată.
 
@@ -1710,13 +2297,14 @@ sudo rm -f /tmp/exam-ping.pcap
 
     - `cat ~/exam/port.txt` este egal cu portul din `sudo podman exec exam-web ss -tlnH`, iar
       `sudo podman exec exam-a curl -s "http://10.88.0.24:$(cat ~/exam/port.txt)/" | head -1` afișează `<!DOCTYPE HTML>`.
-    - Portul a fost găsit din `exam-a`, de exemplu cu o buclă de la `5000` la `5999` care deschide
-      `/dev/tcp/10.88.0.24/<PORT>`.
+    - Portul a fost găsit din `exam-a`, de exemplu cu `nc -zv 10.88.0.24 5000-5999 2>&1 | grep succeeded` (`-v`
+      afișează câte o linie și pentru fiecare port închis, pe `stderr`) sau cu o buclă de la `5000` la `5999` care
+      deschide `/dev/tcp/10.88.0.24/<PORT>`.
     - De ce: portul se află în rețeaua containerului, nu în cea a calculatorului vostru.
 
     </details>
 
-34. **Închirierea DHCP**: Dați-i lui `exam-c` o adresă de la `exam-dhcp` și păstrați-o. Scrieți în `~/exam/lease.txt`,
+45. **Închirierea DHCP**: Dați-i lui `exam-c` o adresă de la `exam-dhcp` și păstrați-o. Scrieți în `~/exam/lease.txt`,
     din închirierea lui, liniile `server: <IP>`, `lease: <SECONDS>`, `router: <IP>` și `dns: <IP>`.
 
     <details className="reveal">
@@ -1728,7 +2316,7 @@ sudo rm -f /tmp/exam-ping.pcap
 
     </details>
 
-35. **Exact patru pachete**: Salvați în `/tmp/exam-ping.pcap` doar cele 4 pachete ICMP ale comenzii
+46. **Exact patru pachete**: Salvați în `/tmp/exam-ping.pcap` doar cele 4 pachete ICMP ale comenzii
     `ping -c 2 10.88.0.22` rulate în `exam-a`. Captura se oprește singură.
 
     <details className="reveal">
@@ -1740,19 +2328,48 @@ sudo rm -f /tmp/exam-ping.pcap
 
     </details>
 
-36. **Cele patru adrese ale unui ping**: `exam-a` dă o dată ping la `8.8.8.8`. Scrieți pe hârtie adresele MAC și IP
+47. **Cele patru adrese ale unui ping**: `exam-a` dă o dată ping la `8.8.8.8`. Scrieți pe hârtie adresele MAC și IP
     sursă și destinație ale cererii _echo request_ când trece prin `podman0` și când trece prin placa voastră: valoarea
     fiecăreia și placa sau calculatorul căruia îi aparține. Demonstrați fiecare linie cu `tcpdump`.
 
     <details className="reveal">
     <summary>Verificare</summary>
 
-    | Unde           | MAC sursă                                                | MAC destinație                               | IP sursă       | IP destinație |
-    | -------------- | -------------------------------------------------------- | -------------------------------------------- | -------------- | ------------- |
-    | `podman0`      | `eth0` din `exam-a` (`/sys/class/net/eth0/address` al lui) | `podman0` (`/sys/class/net/podman0/address`) | `10.88.0.21`   | `8.8.8.8`     |
-    | placa voastră  | placa voastră                                            | gateway-ul laboratorului (`ip neigh`)        | adresa voastră | `8.8.8.8`     |
+    | Unde          | MAC sursă                                                  | MAC destinație                               | IP sursă       | IP destinație |
+    | ------------- | ---------------------------------------------------------- | -------------------------------------------- | -------------- | ------------- |
+    | `podman0`     | `eth0` din `exam-a` (`/sys/class/net/eth0/address` al lui) | `podman0` (`/sys/class/net/podman0/address`) | `10.88.0.21`   | `8.8.8.8`     |
+    | placa voastră | placa voastră                                              | gateway-ul laboratorului (`ip neigh`)        | adresa voastră | `8.8.8.8`     |
 
     Dovada: `sudo tcpdump -i <IF> -n -t -e -c 1 icmp` pe fiecare placă, în timp ce `exam-a` dă ping.
+
+    </details>
+
+48. **Un salut după nume**: DNS nu îl știe pe `exam-b`. Faceți ca `exam-a` să ajungă la el după nume și ca `exam-b` să
+    răspundă fiecărui client al portului său TCP `7777` cu linia `hello from exam-b`, și după ce închideți toate
+    terminalele voastre.
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    - `sudo podman exec exam-a getent hosts exam-b` afișează `10.88.0.22` și `exam-b`.
+    - `sudo podman exec exam-a nc -w 2 exam-b 7777 < /dev/null`, rulat de două ori, afișează `hello from exam-b` de
+      fiecare dată; de exemplu, după
+      `sudo podman exec -d exam-b sh -c 'while true; do echo hello from exam-b | nc -l -N 7777; done'`.
+    - `sudo podman exec exam-b ss -tln` arată `0.0.0.0:7777`.
+
+    </details>
+
+49. **Un alias pentru examen**: `exam-ssh` rulează un server SSH pe portul `2200`, pentru utilizatorul `bob` (parola
+    `uso2026`), care are un fișier `secret.txt`. Creați un alias SSH `exam`, astfel încât `ssh exam` să vă conecteze ca
+    `bob` **fără** parolă, și copiați `secret.txt` în `~/exam/secret.txt`.
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    - `ssh -G exam | grep -E '^(hostname|user|port) '` afișează `hostname 10.88.0.28`, `user bob` și `port 2200`.
+    - `ssh -o BatchMode=yes exam hostname` afișează `exam-ssh` (`BatchMode` interzice orice întrebare, inclusiv
+      parola).
+    - `ssh exam cat secret.txt | cmp - ~/exam/secret.txt` nu afișează nimic.
 
     </details>
 
@@ -1766,8 +2383,8 @@ asistentul. La ultimele două nu există răspunsuri greșite.
 3. De ce lipsa unui răspuns la `ping` nu dovedește că un calculator este căzut?
 4. Cum alege nucleul unde să trimită un pachet? La ce folosește **gateway-ul implicit**?
 5. Prin ce se deosebește un **container** de o mașină virtuală și de o **imagine**? Cine este routerul lui?
-6. Ce este un **port**? Care este diferența dintre **TCP** și **UDP**?
-7. Ce face **DNS**? Ce merge în continuare fără el?
+6. Ce este un **port**? Care este diferența dintre **TCP** și **UDP**? Ce adaugă `ssh` față de un simplu `nc`?
+7. Ce face **DNS**? Unde caută un calculator un nume **înainte** de DNS și de ce nu îl vede `host`?
 8. Ce patru valori dă **DHCP** și prin ce patru mesaje?
 9. Ce comandă de azi veți folosi prima data viitoare când nu merge Internetul?
 10. Ce v-a surprins cel mai mult la rețeaua calculatorului vostru?

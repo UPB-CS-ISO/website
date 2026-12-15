@@ -77,9 +77,9 @@ def card(num, title, M, folder, nc, npg, mins):
                 f'<a href="/docs/lectures/{num}">Read the lecture notes →</a></div>')
     return (f'<a class="hub-c" href="{folder}/index.html" data-key="{E(M["key"])}" data-total="{npg}">'
             f'<div class="hub-top"><div class="hub-num">{num}</div><span class="hub-tag">Lecture {num}</span></div>'
-            f'<h2>{E(M["short"])}</h2><p>{E(M["lead"])}</p>'
+            f'<h2>{E(M["short"])}</h2><p>{M["lead"]}</p>'
             f'<div class="hub-mt"><b>{nc}</b> chapters · <b>{npg}</b> pages · ≈ <b>{mins}</b> min</div>'
-            f'<div class="hub-f">{E(M["features"][0].upper() + M["features"][1:])}</div>'
+            f'<div class="hub-f">{M["features"][0].upper() + M["features"][1:]}</div>'
             f'<div class="hub-pr"><div class="prog"><span class="hub-pc">Not started</span><span></span></div><div class="track"><span></span></div>'
             f'<div class="hub-go"><span class="hub-gl">Start the lecture</span><span aria-hidden="true">→</span></div></div></a>')
 

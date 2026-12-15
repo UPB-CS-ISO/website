@@ -3,9 +3,10 @@
 In the eighth lab you wrote shell scripts. In this lab you will look at how your computer talks to other computers. You
 will first see what a **network** is and its **layers**, then the **network cards** and their **MAC addresses**, the
 **IP address** and the **mask**, the **neighbors**, the **routing table** and the **default gateway**, the names of
-**DNS** and the settings that **DHCP** gives. You will test the network with `ping` and `traceroute`, build a small
-network of **containers** with **Podman**, find the **ports** of its programs, get an address with **`dhclient`**, and
-watch the packets with **`tcpdump`**.
+**DNS** and of **`/etc/hosts`**, and the settings that **DHCP** gives. You will test the network with `ping` and
+`traceroute`, build a small network of **containers** with **Podman**, find the **ports** of its programs and talk to
+them with **`nc`**, log in to another computer with **`ssh`**, get an address with **`dhclient`**, and watch the packets
+with **`tcpdump`**.
 
 The most important idea of this lab is that a packet carries an address for each layer: the **MAC address** finds the
 card in the local network, the **IP address** finds the computer across the networks, and the **port** finds the
@@ -19,14 +20,16 @@ gives it all three.
 - Print only one value of the output of a command (a MAC address, an IP address) with `awk` and `cut`
 - Find the IP addresses and the masks of a computer with `ip address`, compute the network of an address, and tell
   private, public and special addresses apart
-- Test if a computer answers with `ping`, and understand why it fails
-- Find the MAC addresses of the neighbors with `ip neigh`
+- Test if a computer answers with `ping`, understand why it fails, and find the MAC addresses of the neighbors with
+  `ip neigh`
 - Read the routing table with `ip route` and `ip route get`, find the default gateway, and the routers on the way with
   `traceroute`
-- Turn a name into an IP address with `host`, and find the DNS server of a computer with `resolvectl`
+- Turn a name into an IP address with `host`, find the DNS server of a computer with `resolvectl`, and give names to
+  addresses without DNS in `/etc/hosts`
 - Find what a computer received from DHCP with `nmcli`, and ask a DHCP server for an address with `dhclient`
 - Run containers with `podman`, and inspect their network from inside and from outside
-- List the TCP and UDP ports that wait for connections, and their programs, with `ss`
+- List the TCP and UDP ports that wait for connections with `ss`, and test them or talk to them with `nc`
+- Log in to another computer with `ssh`, copy files with `scp`, and give it a short name in `~/.ssh/config`
 - Capture packets with `tcpdump`, choosing them with filters
 - Find why a computer has no Internet, checking the layers from the bottom up
 
@@ -47,8 +50,11 @@ gives it all three.
 4. _[Podman documentation](https://docs.podman.io/)_; _[tcpdump and pcap-filter](https://www.tcpdump.org/manpages/)_
 5. The lecture slides: [09. Network Infrastructure](/docs/lectures/09)
 6. The manual pages: `man ip-link`, `man ip-address`, `man ip-neighbour`, `man ip-route`, `man ping`,
-   `man traceroute`, `man ss`, `man curl`, `man host`, `man resolvectl`, `man nmcli`, `man tcpdump`, `man pcap-filter`,
-   `man podman-run`, `man podman-exec`, `man podman-logs`, and, online (the containers have no manual pages),
+   `man traceroute`, `man ss`, `man curl`, `man host`, `man resolvectl`, `man 5 hosts`, `man getent`,
+   `man nsswitch.conf`, `man ssh`, `man scp`, `man ssh_config`, `man ssh-copy-id`, `man nmcli`, `man tcpdump`,
+   `man pcap-filter`, `man podman-run`, `man podman-exec`,
+   `man podman-logs`, and, online (the containers have no manual pages),
+   _[`man nc`](https://manpages.debian.org/trixie/netcat-openbsd/nc.1.en.html)_,
    _[`man dhclient`](https://manpages.debian.org/trixie/isc-dhcp-client/dhclient.8.en.html)_,
    _[`man dhclient.leases`](https://manpages.debian.org/trixie/isc-dhcp-client/dhclient.leases.5.en.html)_ and
    _[`man dnsmasq`](https://manpages.debian.org/trixie/dnsmasq-base/dnsmasq.8.en.html)_
@@ -57,13 +63,14 @@ gives it all three.
 
 The examples come from the Fedora computers of the lab. On Ubuntu, the commands are the same, with a few differences:
 
-|                                     | Fedora                                                                | Ubuntu                                                                  |
-| ----------------------------------- | --------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| install the tools of the lab        | `sudo dnf install podman tcpdump traceroute bind-utils`               | `sudo apt install podman tcpdump traceroute bind9-host`                 |
-| the service that sets up the cards  | NetworkManager (`nmcli`)                                              | NetworkManager on Ubuntu Desktop; `systemd-networkd` on Ubuntu Server   |
-| `ipcalc` (an exercise at home)      | installed                                                             | `sudo apt install ipcalc`; it prints the same values, in another layout |
-| the virtual switch of `sudo podman` | `podman0`                                                             | `podman0` (older versions of Podman: `cni-podman0`)                     |
-| in a VirtualBox VM, with NAT        | the card `enp0s3`, the address `10.0.2.15/24`, the gateway `10.0.2.2` | the same                                                                |
+|                                      | Fedora                                                                | Ubuntu                                                                  |
+| ------------------------------------ | --------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| install the tools of the lab         | `sudo dnf install podman tcpdump traceroute bind-utils netcat`        | `sudo apt install podman tcpdump traceroute bind9-host netcat-openbsd`  |
+| the service that sets up the cards   | NetworkManager (`nmcli`)                                              | NetworkManager on Ubuntu Desktop; `systemd-networkd` on Ubuntu Server   |
+| `ipcalc` (an exercise at home)       | installed                                                             | `sudo apt install ipcalc`; it prints the same values, in another layout |
+| the `hosts:` line of `nsswitch.conf` | `files myhostname resolve [!UNAVAIL=return] dns`                      | `files mdns4_minimal [NOTFOUND=return] dns`                             |
+| the virtual switch of `sudo podman`  | `podman0`                                                             | `podman0` (older versions of Podman: `cni-podman0`)                     |
+| in a VirtualBox VM, with NAT         | the card `enp0s3`, the address `10.0.2.15/24`, the gateway `10.0.2.2` | the same                                                                |
 
 The names and the addresses of your computer differ from the ones in the examples: compare your screen with the Checks.
 
@@ -135,13 +142,13 @@ enp3s0           UP             8c:16:45:a2:3b:91 <BROADCAST,MULTICAST,UP,LOWER_
 - `-br` (_brief_) printed one line for each interface: its name, its state, its MAC address and its flags; `/sys`
   has the same details, in files.
 
-| Part of the line | What it means                                                      |
-| ---------------- | ------------------------------------------------------------------ |
-| `lo`             | the **loopback**: a virtual card, the computer talks to itself     |
-| `en...`, `wl...` | an Ethernet card, a Wi-Fi card; `p3s0` is its place on the PCI bus |
-| `UP`, `DOWN`     | the card can send data now, or it cannot                           |
-| `LOWER_UP`       | the cable (or the radio) is connected; `NO-CARRIER`: no cable      |
-| `BROADCAST`, `MULTICAST`        | the card can send to every card of the network, or to a group of them                 |
+| Part of the line         | What it means                                                         |
+| ------------------------ | --------------------------------------------------------------------- |
+| `lo`                     | the **loopback**: a virtual card, the computer talks to itself        |
+| `en...`, `wl...`         | an Ethernet card, a Wi-Fi card; `p3s0` is its place on the PCI bus    |
+| `UP`, `DOWN`             | the card can send data now, or it cannot                              |
+| `LOWER_UP`               | the cable (or the radio) is connected; `NO-CARRIER`: no cable         |
+| `BROADCAST`, `MULTICAST` | the card can send to every card of the network, or to a group of them |
 
 ### Printing One Value
 
@@ -380,6 +387,45 @@ Internet does not work", test an address **and** a name.
 
 :::
 
+### Names Without DNS: `/etc/hosts`
+
+Before DNS, a computer looks in **`/etc/hosts`**: one line for each address, then its names. It is the place for names
+that DNS does not know, such as the computers of a small network. Think of a note on the fridge with the numbers of the
+family: you read it before you search the contacts of your phone.
+
+```shell-session
+[student@fedora ~]$ cat /etc/hosts
+# Loopback entries; do not change.
+# For historical reasons, localhost precedes localhost.localdomain:
+127.0.0.1   localhost localhost.localdomain localhost4 localhost4.localdomain4
+::1         localhost localhost.localdomain localhost6 localhost6.localdomain6
+...
+[student@fedora ~]$ grep '^hosts' /etc/nsswitch.conf
+hosts:      files myhostname resolve [!UNAVAIL=return] dns
+[student@fedora ~]$ getent hosts localhost
+::1             localhost localhost.localdomain localhost6 localhost6.localdomain6
+```
+
+- The `hosts:` line of `/etc/nsswitch.conf` (the order of the sources of names) starts with `files`: `/etc/hosts` comes
+  first. Ubuntu has another line, with `files` first too (see [Fedora and Ubuntu](#fedora-and-ubuntu)).
+- `getent hosts` finds a name the way every program does (`ping`, `curl`, the browser), in that order.
+
+| Command or file                 | What it does                                                     |
+| ------------------------------- | ---------------------------------------------------------------- |
+| `/etc/hosts`                    | `<IP> <NAME> <OTHER NAMES>`, one address per line; `#` a comment |
+| `getent hosts <NAME>`           | finds a name like every program: `/etc/hosts` first, then DNS    |
+| `grep hosts /etc/nsswitch.conf` | the order of the sources of names                                |
+
+:::caution
+
+`host` asks **only** DNS: it does not read `/etc/hosts`. To find out what `ping` or the browser will use, run
+`getent hosts`.
+
+:::
+
+`/etc/hosts` belongs to `root`: write in it with `sudo tee -a` (see [The Redirect Trap](/docs/labs/05#the-redirect-trap)
+in lab 05). In this lab, you change it only in the containers, where you are `root`.
+
 ## Automatic Configuration: DHCP
 
 The address, the mask, the gateway and the DNS server are written by hand (a **static** configuration, for servers), or
@@ -387,12 +433,12 @@ given by a **DHCP server**. The address is **leased** for a time, and the client
 the DHCP server is the home router. The client has no address yet, so it starts with a broadcast, over UDP (port `68` to
 port `67`):
 
-| Message    | From, to                  | What it says                                                          |
-| ---------- | ------------------------- | --------------------------------------------------------------------- |
-| `DISCOVER` | the client, to everybody  | is there a DHCP server?                                               |
-| `OFFER`    | the server, to the client | I can give you `10.41.1.27/24`, the gateway, the DNS, for 24 hours    |
-| `REQUEST`  | the client, to everybody  | I take `10.41.1.27`, from the server `10.41.1.1`                      |
-| `ACK`      | the server, to the client | it is yours                                                           |
+| Message    | From, to                  | What it says                                                       |
+| ---------- | ------------------------- | ------------------------------------------------------------------ |
+| `DISCOVER` | the client, to everybody  | is there a DHCP server?                                            |
+| `OFFER`    | the server, to the client | I can give you `10.41.1.27/24`, the gateway, the DNS, for 24 hours |
+| `REQUEST`  | the client, to everybody  | I take `10.41.1.27`, from the server `10.41.1.1`                   |
+| `ACK`      | the server, to the client | it is yours                                                        |
 
 ### What Your Computer Received
 
@@ -468,11 +514,15 @@ it:
 ```bash title="~/lab09/Containerfile"
 FROM docker.io/library/debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends iproute2 iputils-ping bind9-host traceroute \
-        curl ca-certificates python3 isc-dhcp-client dnsmasq-base && rm -rf /var/lib/apt/lists/*
+        curl ca-certificates python3 isc-dhcp-client dnsmasq-base netcat-openbsd openssh-server openssh-client && \
+    rm -rf /var/lib/apt/lists/* /etc/ssh/ssh_host_* && \
+    sed -i 's/^session\s\+required\s\+pam_loginuid.so/session optional pam_loginuid.so/' /etc/pam.d/sshd && \
+    useradd -m -s /bin/bash bob && echo bob:uso2026 | chpasswd
 ```
 
 - `FROM` is the image to start from: a minimal Debian, 30 MB. `RUN` downloads the list of packages, installs only the
-  tools of the lab, then deletes the list, to keep the image small.
+  tools of the lab, then deletes the list, to keep the image small. The last lines prepare the SSH server of
+  [Remote Connections](#remote-connections-ssh): no keys in the image, and a user `bob`.
 
 The **image** is a template: files that never change, built once with `podman build`. A **container** is a running copy
 of the image, started with `podman run`, with its own changes, its own program and its own network. `podman rm` deletes
@@ -506,6 +556,7 @@ CONTAINER ID  IMAGE                   COMMAND         CREATED        STATUS     
 | `--hostname <NAME>`           | the name of the computer, inside the container                               |
 | `--ip <IP>`                   | a fixed IP address                                                           |
 | `--dns <IP>`                  | the DNS server of the container, instead of the one of your computer         |
+| `--add-host <NAME>:<IP>`      | adds a line to `/etc/hosts` of the container                                 |
 | `--cap-add NET_ADMIN,NET_RAW` | lets the container change its **own** network settings (`dhclient` needs it) |
 
 :::caution
@@ -557,11 +608,11 @@ A **port**, a number from `1` to `65535`, finds the program inside a computer. A
 SSH, `53` for DNS, `80` and `443` for the Web; a client gets a random free port for each connection. Two protocols carry
 the data:
 
-|              | TCP (like a phone call)              | UDP (like a postcard)           |
-| ------------ | ------------------------------------ | ------------------------------- |
-| a connection | yes: opened first, closed at the end | no: each datagram travels alone |
-| lost data    | noticed, and sent again                                         | lost: the program handles it, if it cares                    |
-| used by      | the Web, SSH, e-mail                 | DNS, DHCP, video calls, games   |
+|              | TCP (like a phone call)              | UDP (like a postcard)                     |
+| ------------ | ------------------------------------ | ----------------------------------------- |
+| a connection | yes: opened first, closed at the end | no: each datagram travels alone           |
+| lost data    | noticed, and sent again              | lost: the program handles it, if it cares |
+| used by      | the Web, SSH, e-mail                 | DNS, DHCP, video calls, games             |
 
 ### Listening Programs: `ss`
 
@@ -615,15 +666,196 @@ HTTP/1.0 200 OK
 
 - Port `8080` is in the network of `web`, not of your computer. `curl -I` asked only for the headers of the page.
 
+### Talking to a Port: `nc`
+
+`nc` (_netcat_) opens a TCP connection to a port, or waits for one, and joins it to the terminal: what you type goes to
+the other end, and what arrives is printed. A pipe (see [Pipes](/docs/labs/03#pipes-) in lab 03) joins two programs of
+one computer; `nc` joins two programs across the network. It speaks no protocol of its own, so it can test any port.
+
+Two terminals: `web` waits on port `9000`, and `pc1` connects to it. Each side then typed one line:
+
+```shell-session title="terminal 1: your computer"
+[student@fedora lab09]$ sudo podman exec -it web nc -l -v 9000
+Listening on 0.0.0.0 9000
+Connection received on 10.88.0.11 41934
+hello, web
+hello, pc1
+^C
+```
+
+```shell-session title="terminal 2: a shell in pc1"
+root@pc1:/# nc -zv 10.88.0.80 22 8080
+nc: connect to 10.88.0.80 port 22 (tcp) failed: Connection refused
+Connection to 10.88.0.80 8080 port [tcp/http-alt] succeeded!
+root@pc1:/# nc 10.88.0.80 9000
+hello, web
+hello, pc1
+^C
+root@pc1:/# printf 'GET /notes.txt HTTP/1.0\r\n\r\n' | nc 10.88.0.80 8080 | head -2
+HTTP/1.0 404 File not found
+Server: SimpleHTTP/0.6 Python/3.13.5
+```
+
+- `nc -zv` tested two ports without sending anything: nobody waits on `22`, `8080` is open.
+- `nc -l -v 9000` waited for one client, and printed its address and port. <kbd>Ctrl</kbd>+<kbd>C</kbd>, on either side,
+  closed the connection.
+- `printf ... | nc` sent a request of the Web by hand, the one that `curl` writes for you: `GET`, the page, then an
+  empty line. `web` has no `notes.txt`, so it answered `404`.
+
+| Command or option  | What it does                                                       |
+| ------------------ | ------------------------------------------------------------------ |
+| `nc <HOST> <PORT>` | connects to `<PORT>` of `<HOST>` (an address or a name)            |
+| `nc -l <PORT>`     | waits for **one** client on `<PORT>`                               |
+| `-v`               | prints what happens: the connection, or the error                  |
+| `-z`               | only tests if the port is open; a range: `8000-8100`               |
+| `-u`               | UDP instead of TCP                                                 |
+| `-N`               | closes the connection at the end of the input (`< <FILE>`, a pipe) |
+| `-w <SECONDS>`     | gives up after `<SECONDS>` of silence                              |
+| `-k`               | with `-l`: waits for the next client, instead of ending            |
+
+:::note
+
+There are several programs called `nc`, with a few different options. The containers of the lab have the one of
+OpenBSD (`netcat-openbsd`); Fedora calls it `netcat`, and also has `ncat`, from Nmap.
+
+:::
+
+Between two computers of the lab, `nc` works the same way: one computer waits with `nc -l 9000`, the other connects to
+its IP address. A port above `1023` needs no `sudo`: only `root` may wait on the ports `1` - `1023`.
+
+## Remote Connections: SSH
+
+**SSH** (_Secure Shell_) opens a shell on another computer, over a TCP connection to port `22`. Unlike `nc`, it asks who
+you are, and it **encrypts** everything: what you type and what the other computer prints. The other computer runs an
+SSH server, `sshd`; you run the client, `ssh`. Think of a remote control: the TV is in another room, the buttons are in
+your hand.
+
+The lab computers do not run an SSH server (lab 10 shows how to turn on a service), so you log in to a container,
+`remote`. Its image has a user `bob`, with the password `uso2026`. [Exercise 13](#first-steps) starts it:
+
+```bash
+sudo podman run -d --name remote --hostname remote --ip 10.88.0.30 lab09 \
+    sh -c 'ssh-keygen -A && mkdir -p /run/sshd && exec /usr/sbin/sshd -D -e'
+```
+
+- `ssh-keygen -A` made the keys of the server, new for each container; `sshd -D -e` waits on port `22`, and writes its
+  log for `sudo podman logs remote`.
+
+### Logging In: `ssh`
+
+```shell-session
+[student@fedora lab09]$ ssh bob@10.88.0.30
+The authenticity of host '10.88.0.30 (10.88.0.30)' can't be established.
+ED25519 key fingerprint is SHA256:...
+This key is not known by any other names.
+Are you sure you want to continue connecting (yes/no/[fingerprint])? yes
+Warning: Permanently added '10.88.0.30' (ED25519) to the list of known hosts.
+bob@10.88.0.30's password:
+...
+bob@remote:~$ hostname
+remote
+bob@remote:~$ exit
+logout
+Connection to 10.88.0.30 closed.
+[student@fedora lab09]$ ssh bob@10.88.0.30 hostname
+bob@10.88.0.30's password:
+remote
+```
+
+- The first time, `ssh` did not know the key of the server, and asked. `yes` saved it in `~/.ssh/known_hosts`; from
+  then on, `ssh` checks that the server still has the same key, so that nobody can pretend to be it.
+- The prompt became `bob@remote:~$`: the commands ran on `remote`, until `exit`.
+- With a command after the address, `ssh` ran only that command on `remote`, and came back.
+
+| Command                       | What it does                                                           |
+| ----------------------------- | ---------------------------------------------------------------------- |
+| `ssh <USER>@<HOST>`           | logs in as `<USER>` on `<HOST>` (an address or a name)                 |
+| `ssh <USER>@<HOST> <COMMAND>` | runs only `<COMMAND>` there, and prints its output here                |
+| `ssh -p <PORT> <USER>@<HOST>` | a server that waits on another port than `22`                          |
+| `ssh-copy-id <USER>@<HOST>`   | copies your public key to the server: the next logins need no password |
+| `ssh-keygen -R <HOST>`        | forgets the key of a server, in `~/.ssh/known_hosts`                   |
+
+Instead of a password, `ssh` can use the **SSH key** that you made for GitHub in
+[lab 07](/docs/labs/07#working-with-github): `ssh-copy-id` adds your public key to `~/.ssh/authorized_keys` of the user
+on the server. The exercises at home use it.
+
+### Copying Files: `scp`
+
+`scp` copies files over SSH, like `cp`: the source first, the destination last. A path on the other computer is written
+`<USER>@<HOST>:<PATH>`; an empty `<PATH>` is the home directory of `<USER>`.
+
+```shell-session
+[student@fedora lab09]$ echo 'hello from fedora' > notes.txt
+[student@fedora lab09]$ scp notes.txt bob@10.88.0.30:
+bob@10.88.0.30's password:
+notes.txt                                     100%   18    21.4KB/s   00:00
+[student@fedora lab09]$ scp bob@10.88.0.30:/etc/hostname .
+bob@10.88.0.30's password:
+hostname                                      100%    7     8.6KB/s   00:00
+[student@fedora lab09]$ cat hostname
+remote
+```
+
+- `scp notes.txt bob@10.88.0.30:` copied `notes.txt` into `/home/bob`; the second `scp` brought `/etc/hostname` of
+  `remote` into the current directory, `.`.
+
+| Option      | What it does                                                 |
+| ----------- | ------------------------------------------------------------ |
+| `-r`        | copies a directory, with everything in it                    |
+| `-P <PORT>` | a server on another port: a **capital** `P`, unlike `ssh -p` |
+
+### Short Names: Aliases
+
+Typing `bob@10.88.0.30` every time is long. There are three ways to make it shorter, and only one works everywhere:
+
+| Short name                                                                                                   | What it gives                   | Who uses it                   |
+| ------------------------------------------------------------------------------------------------------------ | ------------------------------- | ----------------------------- |
+| a line in `/etc/hosts` (see [Names Without DNS](#names-without-dns-etchosts))                                | only the address                | every program                 |
+| a shell alias, `alias rem='ssh bob@10.88.0.30'` (see [lab 04](/docs/labs/04#built-in-and-external-commands)) | a whole command line            | only the shell, as first word |
+| an **SSH alias**, a `Host` in `~/.ssh/config`                                                                | the address, the user, the port | `ssh`, `scp`, `git`           |
+
+An SSH alias is a block of `~/.ssh/config`. `Host` names the alias; the indented lines below it hold its settings:
+
+```bash title="~/.ssh/config"
+Host remote
+    HostName 10.88.0.30
+    User bob
+```
+
+```shell-session
+[student@fedora lab09]$ ssh remote hostname
+bob@10.88.0.30's password:
+remote
+[student@fedora lab09]$ scp notes.txt remote:copy.txt
+bob@10.88.0.30's password:
+notes.txt                                     100%   18    20.9KB/s   00:00
+```
+
+- `ssh remote` became `ssh bob@10.88.0.30`, and `scp` understood `remote:` too; the shell alias `rem` would work only
+  for `ssh`. `ssh -G remote` prints every setting that `ssh` will use for the alias.
+
+| Keyword                 | What it sets                              |
+| ----------------------- | ----------------------------------------- |
+| `Host <ALIAS>`          | the start of a block: the short name      |
+| `HostName <IP or NAME>` | the real address                          |
+| `User <USER>`           | the user on the server                    |
+| `Port <PORT>`           | the port of the server, if it is not `22` |
+
+:::caution
+
+`ssh` refuses a `~/.ssh/config` that other users can change (`Bad owner or permissions`): the directory `~/.ssh` must
+be `700` and the file `600` (see [`chmod`](/docs/labs/05#chmod) in lab 05).
+
+:::
+
 ## Asking for an Address: `dhclient`
 
 `dhclient` is a DHCP client: it sends the messages of [DHCP](#automatic-configuration-dhcp) for a card, and sets up the
-address it gets. You cannot try it
-on your computer, where NetworkManager is already the client, so you try it in a container. The containers of `podman0`
-have no DHCP server, so the lab gives you a **practice DHCP server**, ready-made: the container `dhcp` runs `dnsmasq`, a
-small DHCP server, already set to lend the addresses `10.88.0.200` - `10.88.0.209`, for 10 minutes, with the gateway
-`10.88.0.1`. You only start it, with the command below, and never change it; you play the **client**, in the container
-`client`. [Exercise 11](#first-steps) starts both:
+address it gets. You cannot try it on your computer, where NetworkManager is already the client, so you try it in a
+container. The containers of `podman0` have no DHCP server, so the lab gives you a **practice DHCP server**, ready-made:
+the container `dhcp` runs `dnsmasq`, a small DHCP server, already set to lend the addresses `10.88.0.200` -
+`10.88.0.209`, for 10 minutes, with the gateway `10.88.0.1`. You only start it, with the command below, and never change
+it; you play the **client**, in the container `client`. [Exercise 14](#first-steps) starts both:
 
 ![The practice DHCP server and the client, in two containers](./images/dhcp-practice.svg)
 
@@ -769,11 +1001,19 @@ another driver and another next stop.
 | `ping: connect: Network is unreachable`                                                           | `ip route` has no `default` line; a container started with `--network none` has no card at all                                                                                  |
 | `Destination Host Unreachable`                                                                    | Nobody in your network has that address (`ip neigh` shows `FAILED`)                                                                                                             |
 | `Temporary failure in name resolution`, `Could not resolve host` or `no servers could be reached` | DNS does not work: check the DNS server with `resolvectl dns` (in a container, `/etc/resolv.conf`)                                                                              |
+| `host <NAME>` says `not found`, but `ping <NAME>` works                                           | The name is in `/etc/hosts`, which `host` does not read: look it up with `getent hosts <NAME>`                                                                                  |
 | `sudo podman run` asks you to choose a registry, or does not find `lab09`                         | The image was not built, or was built without `sudo`: `sudo podman build -t lab09 .` in `~/lab09`                                                                               |
 | `toomanyrequests: You have reached your pull rate limit`                                          | Docker Hub limits the downloads of each public address, and the whole lab (or your home) shares one: build the image later, or on the lab computers use the image that is ready |
 | `the container name "pc1" is already in use` or `requested ip address ... is already allocated`   | An old container has that name or address: `sudo podman rm -f <NAME>`                                                                                                           |
+| `nc` to a colleague waits, and nothing arrives                                                    | A firewall drops the packets: try `nc` with `127.0.0.1` on your own computer, then tell the teaching assistant                                                                  |
 | `ss` on your computer does not show the port of a container                                       | Each container has its own ports: `sudo podman exec <NAME> ss -tln`                                                                                                             |
+| `bash: nc: command not found`, in a container                                                     | The image is older than the lab: `sudo podman rmi -f lab09`, then download it again, as in [exercise 1](#first-steps)                                                           |
+| `nc: getaddrinfo for host "<NAME>" ...: Name or service not known`                                | The name is neither in `/etc/hosts` nor in DNS: add it to `/etc/hosts` of the container, or use the address                                                                     |
 | `curl: (7) Failed to connect to <IP> port <PORT>`                                                 | `curl -v` says why: `Connection refused`, nothing listens there (a server on `127.0.0.1` answers only its own computer); `No route to host`, nobody has that address            |
+| `ssh: connect to host <HOST> port 22: Connection refused`                                         | No SSH server waits there: is `remote` running (`sudo podman ps`)? Its log: `sudo podman logs remote`                                                                           |
+| `Permission denied, please try again.`                                                            | The wrong password: `bob` has `uso2026`                                                                                                                                         |
+| `WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!`                                                | The server has another key than the one in `~/.ssh/known_hosts`: for a container started again, `ssh-keygen -R <HOST>`; on a real server, ask its administrator first           |
+| `Bad owner or permissions on ~/.ssh/config`                                                       | Other users can change the file: `chmod 600 ~/.ssh/config` and `chmod 700 ~/.ssh`                                                                                               |
 | `Open a socket for LPF: Operation not permitted`                                                  | Start the container again with `--cap-add NET_ADMIN,NET_RAW`                                                                                                                    |
 | `dhclient` repeats `DHCPDISCOVER`, then says `No DHCPOFFERS received`                             | No DHCP server answers: is `dhcp` running (`sudo podman ps`)?                                                                                                                   |
 | `dhclient` prints `mv: cannot move ... '/etc/resolv.conf': Device or resource busy`               | Harmless: podman manages `/etc/resolv.conf` of the container, so `dhclient` cannot replace it                                                                                   |
@@ -782,16 +1022,16 @@ another driver and another next stop.
 
 ## Exercises
 
-- 🧪 [First Steps](#first-steps) (exercises 1 - 13): one idea at a time, in the order of the lab, to do in the lab;
-- 🏠 [Going Further](#going-further) (exercises 14 - 29): longer exercises, to do at home; many of them look at the
+- 🧪 [First Steps](#first-steps) (exercises 1 - 16): one idea at a time, in the order of the lab, to do in the lab;
+- 🏠 [Going Further](#going-further) (exercises 17 - 40): longer exercises, to do at home; many of them look at the
   **frames** of a packet, explained in [The Way of a Packet](#the-way-of-a-packet);
-- 📝 [Challenges](#challenges) (exercises 30 - 36): the hardest ones, like the ones at the exam.
+- 📝 [Challenges](#challenges) (exercises 41 - 49): the hardest ones, like the ones at the exam.
 
 :::danger
 
 Only **look** at the network settings of your computer: no `nmcli` command that changes them, no `ip address add` or
-`ip route add`, no `dhclient` on your computer. Use `sudo` only for `podman`, `ss -p` and `tcpdump`, to install
-packages, and to delete the files that `tcpdump` saved.
+`ip route add`, no change to `/etc/hosts`, no `dhclient` on your computer. Use `sudo` only for `podman`, `ss -p` and
+`tcpdump`, to install packages, and to delete the files that `tcpdump` saved.
 
 :::
 
@@ -805,7 +1045,7 @@ exercise says otherwise.
     <small>→ [Fedora and Ubuntu](#fedora-and-ubuntu) · [Running Containers](#running-containers-podman)</small>
 
     1. create `~/lab09`, and go into it;
-    2. print the version of `podman`, `tcpdump` and `traceroute`, and check that `host` exists;
+    2. print the version of `podman`, `tcpdump` and `traceroute`, and check that `host` and `nc` exist;
     3. list the images of `sudo podman`.
 
     On the lab computers, the tools are installed; at home, install what is missing. Then download the image (copy the
@@ -820,7 +1060,7 @@ exercise says otherwise.
     <details className="reveal">
     <summary>Hint</summary>
 
-    Most commands print their version with `--version`; `host` alone prints how to use it.
+    Most commands print their version with `--version`; `host` alone and `nc -h` print how to use them.
 
     </details>
 
@@ -828,7 +1068,7 @@ exercise says otherwise.
     <summary>Check</summary>
 
     2. Each one prints its version (`podman` 5, `tcpdump` 4.99, `traceroute` 2.1); `host` alone prints
-       `Usage: host ...`.
+       `Usage: host ...`, and `nc -h` prints `OpenBSD netcat ...`.
     3. `localhost/lab09` (`latest`).
 
     </details>
@@ -960,11 +1200,12 @@ exercise says otherwise.
 **DNS**
 
 7. **Names and addresses**: Turn names into addresses and back, and find the DNS server that your computer asks.
-    <small>→ [Names: DNS](#names-dns)</small>
+    <small>→ [Names: DNS](#names-dns) · [Names Without DNS](#names-without-dns-etchosts)</small>
 
     1. find the IPv4 address and the mail server of `upb.ro`;
     2. find the DNS server of your computer;
-    3. find the name of `8.8.8.8`.
+    3. find the name of `8.8.8.8`;
+    4. find the names that your computer knows without DNS, and where it looks first for a name.
 
     <details className="reveal">
     <summary>Check</summary>
@@ -972,6 +1213,8 @@ exercise says otherwise.
     1. `upb.ro has address 141.85.220.33`, `mail is handled by 0 ironport.upb.ro.`
     2. `resolvectl dns`: `Link 2 (enp3s0): 10.41.1.1`.
     3. `host 8.8.8.8`: `dns.google.`
+    4. `cat /etc/hosts`: `localhost`, for `127.0.0.1` and `::1`; the `hosts:` line of `/etc/nsswitch.conf` starts with
+       `files`: `/etc/hosts` first.
 
     </details>
 
@@ -1028,7 +1271,7 @@ exercise says otherwise.
 
     2. open a shell in `pc1` (in a second terminal), and print the cards, the addresses and the routing table of `pc1`;
     3. print them on your computer too, in the first terminal: what is new?
-        4. ping `pc1` twice from your computer; from `pc1`, ping `8.8.8.8` twice and print the address that `ifconfig.me`
+    4. ping `pc1` twice from your computer; from `pc1`, ping `8.8.8.8` twice and print the address that `ifconfig.me`
        sees.
 
     <details className="reveal">
@@ -1082,9 +1325,115 @@ exercise says otherwise.
 
     </details>
 
+11. **Talk to a port**: Give `web` a name in `pc1`, then talk to its ports by hand, without `curl`.
+    <small>→ [Names Without DNS](#names-without-dns-etchosts) · [Talking to a Port](#talking-to-a-port-nc)</small>
+
+    ```shell-session title="a shell in pc1 (steps 1, 2, 3)"
+    [student@fedora lab09]$ sudo podman exec -it pc1 bash
+    root@pc1:/# <COMMAND>
+    ```
+
+    1. in `pc1`, give the name `web` to `10.88.0.80`, then look it up with `getent hosts`, and with `host`;
+    2. test, by name and without sending anything, if the ports `8080` and `8081` of `web` are open;
+    3. ask `web` for its page by hand: send `GET / HTTP/1.0` and an empty line, and print only the first line of the
+       answer.
+
+    <details className="reveal">
+    <summary>Hint</summary>
+
+    `man 5 hosts`; `man nc` (see [Resources](#resources)): search for `-z`; `printf` understands `\r\n`.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. `echo '10.88.0.80 web' >> /etc/hosts`; `getent hosts web` prints `10.88.0.80      web`, but `host web` says
+       `Host web not found`: `host` asks only DNS.
+    2. `nc -zv web 8080 8081`: `Connection to web (10.88.0.80) 8080 port [tcp/http-alt] succeeded!`, then
+       `nc: connect to web (10.88.0.80) port 8081 (tcp) failed: Connection refused`.
+    3. `printf 'GET / HTTP/1.0\r\n\r\n' | nc web 8080 | head -1` prints `HTTP/1.0 200 OK`.
+
+    **Why:** `nc` sends exactly what you type, and knows no protocol: `curl` and the browser write the request of step 3
+    for you.
+
+    </details>
+
+12. **Talk to your colleague**: Work in pairs, and send messages between your two computers with `nc`.
+    <small>→ [Addresses and Masks](#addresses-and-masks-ip-address) · [Listening Programs](#listening-programs-ss) · [Talking to a Port](#talking-to-a-port-nc)</small>
+
+    1. find your IPv4 address and tell it to your colleague; one of you waits on TCP port `9000`, the other one
+       connects to it;
+    2. write a few lines each; from a second terminal, list the TCP connections of port `9000` on your computer;
+    3. close the connection, then swap the roles.
+
+    At home, in a VirtualBox VM, you have no colleague: play both roles in two terminals, with the address `127.0.0.1`.
+
+    <details className="reveal">
+    <summary>Hint</summary>
+
+    [Exercise 3](#first-steps) prints only the address; `man nc`: search for `-l` and `-v`; `man ss`: search for `-n`.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. `nc -l -v 9000` prints `Listening on 0.0.0.0 9000`, then `Connection received on 10.41.1.28 <PORT>`, the address
+       of the colleague; the other one ran `nc 10.41.1.27 9000`, with the address of the first one.
+    2. Each line appears on the other computer. `ss -tn | grep 9000`: `ESTAB ... 10.41.1.27:9000 10.41.1.28:<PORT>`
+       on the one that waits; the same, with the ends swapped, on the other one.
+    3. <kbd>Ctrl</kbd>+<kbd>C</kbd> on either side ends both `nc`. `Connection refused` means that nobody waits yet; if
+       `nc` waits forever, a firewall drops the packets: tell the teaching assistant.
+
+    **Why:** the client got a random port, the server waits on a fixed one; neither needed `sudo`, since `9000` is above
+    `1023`.
+
+    </details>
+
+**Remote connections**
+
+13. **Log in from afar**: Log in to a container over SSH, copy files both ways, and give it a short name.
+    <small>→ [Remote Connections: SSH](#remote-connections-ssh) · [Copying Files](#copying-files-scp) · [Short Names: Aliases](#short-names-aliases)</small>
+
+    1. start `remote`, then log in to it as `bob`, print the name of the computer and your user, and come back;
+
+       ```bash
+       sudo podman run -d --name remote --hostname remote --ip 10.88.0.30 lab09 \
+           sh -c 'ssh-keygen -A && mkdir -p /run/sshd && exec /usr/sbin/sshd -D -e'
+       ```
+
+    2. write `hello from fedora` in `~/lab09/notes.txt`, and copy it into the home directory of `bob`; then copy
+       `/etc/os-release` of `remote` into `~/lab09/remote-os-release`, and print its `PRETTY_NAME`;
+    3. make the alias `remote` for `bob` at `10.88.0.30`, and list the home directory of `bob` with **one** `ssh`
+       command that uses it.
+
+    <details className="reveal">
+    <summary>Hint</summary>
+
+    The password of `bob` is `uso2026`. `man scp`: search for `host:`; `man ssh_config`: search for `HostName`;
+    `mkdir -m 700 -p ~/.ssh` if it does not exist.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. `ssh bob@10.88.0.30` asks about the key of the server the first time; the prompt becomes `bob@remote:~$`;
+       `hostname` prints `remote`, `whoami` prints `bob`; `exit` prints `Connection to 10.88.0.30 closed.`
+    2. `scp notes.txt bob@10.88.0.30:` and `scp bob@10.88.0.30:/etc/os-release remote-os-release` print `100%`;
+       `grep PRETTY remote-os-release`: `PRETTY_NAME="Debian GNU/Linux 13 (trixie)"`.
+    3. `~/.ssh/config` has `Host remote`, `HostName 10.88.0.30` and `User bob`; `ssh remote ls` asks only for the
+       password, and prints `notes.txt`.
+
+    **Why:** the alias gives `ssh` the address and the user; the key of `10.88.0.30` is already known, so `ssh remote`
+    does not ask about it again.
+
+    </details>
+
 **Asking for an address**
 
-11. **An address from DHCP**: Play a DHCP client: ask the practice server for an address, and see the server answer.
+14. **An address from DHCP**: Play a DHCP client: ask the practice server for an address, and see the server answer.
     <small>→ [Working in a Container](#working-in-a-container) · [Asking for an Address](#asking-for-an-address-dhclient)</small>
 
     ![The two terminals, the practice server and the client](./images/ex-dhcp.svg)
@@ -1135,7 +1484,7 @@ exercise says otherwise.
 
 **Capturing packets**
 
-12. **Watch the packets**: See the pings of `pc1` go through `podman0`, then through your card.
+15. **Watch the packets**: See the pings of `pc1` go through `podman0`, then through your card.
     <small>→ [Working in a Container](#working-in-a-container) · [Capturing Packets](#capturing-packets-tcpdump)</small>
 
     ![The two places where the ping of pc1 is captured](./images/ex-capture.svg)
@@ -1169,7 +1518,7 @@ exercise says otherwise.
 
 **Recap**
 
-13. **Recap: no Internet?**: Find what is broken in the network of a container, checking the layers from the bottom up.
+16. **Recap: no Internet?**: Find what is broken in the network of a container, checking the layers from the bottom up.
     <small>→ [Working in a Container](#working-in-a-container) · [No Internet?](#no-internet)</small>
 
     ![The containers lost and pc1 on the same virtual switch](./images/ex-lost.svg)
@@ -1203,12 +1552,12 @@ exercise says otherwise.
 ### 🏠 Going Further {/* #going-further */}
 
 Each exercise starts with its **goal**; you choose the commands. At the end, check the goal itself, not only that each
-command worked. The exercises use `pc1`, `web`, `dhcp` and `client` from the First Steps; if they are gone, start them
-again with the commands of exercises 9, 10 and 11.
+command worked. The exercises use `pc1`, `web`, `dhcp`, `client` and `remote` from the First Steps; if they are gone,
+start them again with the commands of exercises 9, 10, 13 and 14.
 
 **Cards and addresses**
 
-14. **One value at a time**: A script needs one value, not a table. Print each value below with one command line, and
+17. **One value at a time**: A script needs one value, not a table. Print each value below with one command line, and
     nothing else. <small>→ [Printing One Value](#printing-one-value)</small>
 
     1. the MAC address of your Ethernet card, from the output of `ip`;
@@ -1246,7 +1595,7 @@ again with the commands of exercises 9, 10 and 11.
 
     </details>
 
-15. **Real or invented?**: A virtual card gets an invented MAC address, whose second hexadecimal digit is `2`, `6`, `a`
+18. **Real or invented?**: A virtual card gets an invented MAC address, whose second hexadecimal digit is `2`, `6`, `a`
     or `e`. Find out which cards have invented addresses, and who made your card.
     <small>→ [Network Cards](#network-cards) · [Addresses and Masks](#addresses-and-masks-ip-address) · [Special Addresses](#special-addresses)</small>
 
@@ -1271,7 +1620,7 @@ again with the commands of exercises 9, 10 and 11.
 
     </details>
 
-16. **Masks on paper**: At the exam, you compute masks by hand. For each address, **first** write down the network, the
+19. **Masks on paper**: At the exam, you compute masks by hand. For each address, **first** write down the network, the
     broadcast, the first and last address of a computer, and how many computers fit; then check with `ipcalc`.
     <small>→ [Addresses and Masks](#addresses-and-masks-ip-address) · [Computing the Network](#computing-the-network)</small>
 
@@ -1300,11 +1649,11 @@ again with the commands of exercises 9, 10 and 11.
 
 **The way of a packet**
 
-17. **The next hop**: `bob` says that a ping to `8.8.8.8` goes to the MAC address of `8.8.8.8`. Prove him wrong, and
+20. **The next hop**: `bob` says that a ping to `8.8.8.8` goes to the MAC address of `8.8.8.8`. Prove him wrong, and
     follow one ping of `pc1` across your computer. <small>→ [The Way of a Packet](#the-way-of-a-packet)</small>
 
     1. capture one ICMP frame of your card, with its MAC addresses, while you ping `8.8.8.8`, then your colleague;
-        2. capture one ICMP frame on `podman0` and one on your card, in two terminals, while `pc1` pings `8.8.8.8` from a
+    2. capture one ICMP frame on `podman0` and one on your card, in two terminals, while `pc1` pings `8.8.8.8` from a
        third terminal;
     3. find whose each MAC address is.
 
@@ -1326,7 +1675,7 @@ again with the commands of exercises 9, 10 and 11.
 
     </details>
 
-18. **ARP on the wire**: Watch `pc1` ask for a MAC address, once with an answer and once without one.
+21. **ARP on the wire**: Watch `pc1` ask for a MAC address, once with an answer and once without one.
     <small>→ [Neighbors](#neighbors-ip-neigh)</small>
 
     1. in a second terminal, capture the ARP frames of `podman0`, with their MAC addresses;
@@ -1342,7 +1691,7 @@ again with the commands of exercises 9, 10 and 11.
 
     </details>
 
-19. **The routes of a container**: For `pc1`, the lab is "another network". **First** guess how `pc1` reaches each
+22. **The routes of a container**: For `pc1`, the lab is "another network". **First** guess how `pc1` reaches each
     address, then check. <small>→ [The Routing Table](#the-routing-table-ip-route) · [The Routers on the Way](#the-routers-on-the-way-traceroute)</small>
 
     1. in `pc1`, ask the kernel about `10.88.0.80`, `10.41.1.27` (your computer) and `8.8.8.8`;
@@ -1359,7 +1708,7 @@ again with the commands of exercises 9, 10 and 11.
 
     </details>
 
-20. **`traceroute` by hand**: Find the first two routers with `ping` and a small TTL.
+23. **`traceroute` by hand**: Find the first two routers with `ping` and a small TTL.
     <small>→ [The Routers on the Way](#the-routers-on-the-way-traceroute)</small>
 
     1. ping `8.8.8.8` once with a TTL of `1`, then of `2`, from your computer and from `pc1`.
@@ -1381,7 +1730,7 @@ again with the commands of exercises 9, 10 and 11.
 
 **DNS**
 
-21. **More records**: Find the records that `host` does not print by default.
+24. **More records**: Find the records that `host` does not print by default.
     <small>→ [Names: DNS](#names-dns)</small>
 
     1. find the IPv6 address of `google.com`, the mail servers of `gmail.com`, and the DNS servers of `upb.ro`;
@@ -1396,7 +1745,7 @@ again with the commands of exercises 9, 10 and 11.
 
     </details>
 
-22. **The DNS service of your computer**: Programs on Fedora do not ask the DNS server of the network directly. Find
+25. **The DNS service of your computer**: Programs on Fedora do not ask the DNS server of the network directly. Find
     out who they ask. <small>→ [Names: DNS](#names-dns)</small>
 
     1. find the program that listens on port `53`;
@@ -1414,9 +1763,42 @@ again with the commands of exercises 9, 10 and 11.
 
     </details>
 
+26. **Names you choose**: `grace` wants `pc1` to stop reaching `ifconfig.me`, and her colleagues to open `web` as
+    `www.lab`. Do it with `/etc/hosts` only. <small>→ [Names Without DNS](#names-without-dns-etchosts) ·
+    [Running Containers](#running-containers-podman)</small>
+
+    1. in `pc1`, send the name `ifconfig.me` to `0.0.0.0`; then try to open `https://ifconfig.me`, and ask `host`;
+    2. give `web` a second name, `www.lab`, and ask it for the headers of its page by this name;
+    3. start a container `pc2`, at `10.88.0.14`, that knows `web` from the start, without changing any of its files;
+       print its `/etc/hosts`;
+    4. remove the line of `ifconfig.me` from `/etc/hosts` of `pc1`, first with `sed -i`, then without it.
+
+    <details className="reveal">
+    <summary>Hint</summary>
+
+    `man 5 hosts`; `man podman-run`: search for `--add-host`; `>` writes into a file that already exists.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. `echo '0.0.0.0 ifconfig.me' >> /etc/hosts`; `curl https://ifconfig.me` says `Failed to connect to ifconfig.me
+       port 443`, but `host ifconfig.me` still prints its real address.
+    2. `echo '10.88.0.80 www.lab' >> /etc/hosts`; `curl -I http://www.lab:8080`: `HTTP/1.0 200 OK`.
+    3. `sudo podman run -d --name pc2 --hostname pc2 --ip 10.88.0.14 --add-host web:10.88.0.80 lab09 sleep infinity`;
+       `sudo podman exec pc2 cat /etc/hosts` has a line for `web`, and one for `pc2` itself.
+    4. `sed -i '/ifconfig.me/d' /etc/hosts` says `Device or resource busy`; `grep -v ifconfig.me /etc/hosts > /tmp/h`,
+       then `cat /tmp/h > /etc/hosts`, works: `curl -s https://ifconfig.me` prints the public address again.
+
+    **Why:** a block in `/etc/hosts` stops the programs, not DNS. Podman mounts `/etc/hosts` into the container: you
+    can write into it, but `sed -i` replaces the file with a new one, and a mounted file cannot be replaced.
+
+    </details>
+
 **Ports and connections**
 
-23. **Both ends of a connection**: Keep a connection open from `pc1` to `web`, and look at it from both ends.
+27. **Both ends of a connection**: Keep a connection open from `pc1` to `web`, and look at it from both ends.
     <small>→ [Listening Programs](#listening-programs-ss)</small>
 
     1. in a shell in `pc1`, open a connection with `exec 3<>/dev/tcp/10.88.0.80/8080`;
@@ -1444,7 +1826,7 @@ again with the commands of exercises 9, 10 and 11.
 
     </details>
 
-24. **Refused or silent?**: `carol` cannot open a page. Find out how a client sees a closed port, and an address that
+28. **Refused or silent?**: `carol` cannot open a page. Find out how a client sees a closed port, and an address that
     nobody has. <small>→ [Ports](#ports-tcp-and-udp) · [Capturing Packets](#capturing-packets-tcpdump)</small>
 
     1. capture the TCP packets of `podman0`;
@@ -1458,9 +1840,189 @@ again with the commands of exercises 9, 10 and 11.
 
     </details>
 
+29. **TCP or UDP?**: `dave` says that UDP is TCP without the checks. Watch the difference on the wire, with three
+    terminals: the capture, `web` and `pc1`. <small>→ [Ports](#ports-tcp-and-udp) ·
+    [Talking to a Port](#talking-to-a-port-nc) · [Capturing Packets](#capturing-packets-tcpdump)</small>
+
+    1. capture the packets of port `9000` on `podman0`;
+    2. make `web` wait on TCP port `9000`, connect from `pc1`, send `hello`, then close the connection;
+    3. do the same over UDP;
+    4. compare: which packets went before `hello`, and which after the end?
+
+    <details className="reveal">
+    <summary>Hint</summary>
+
+    `man nc`: search for `-u`; `man pcap-filter`: search for `port`.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. `sudo tcpdump -i podman0 -n -t port 9000`.
+    2. `nc -l 9000` in `web`, `nc web 9000` in `pc1`: `Flags [S]` from `pc1`, `Flags [S.]` from `web` and `Flags [.]`
+       from `pc1`, then `hello` in `Flags [P.] ... length 6`, then `Flags [F.]` from each side at the end.
+    3. `nc -u -l 9000` and `nc -u web 9000`: only `IP 10.88.0.11.<PORT> > 10.88.0.80.9000: UDP, length 6`.
+    4. TCP opened the connection with 3 packets (the _handshake_), acknowledged the data, and closed it; UDP sent one
+       datagram, and nothing else.
+
+    </details>
+
+30. **A file over the network**: `bob` has no other tool than `nc`. Copy `/etc/os-release` of `pc1` to
+    `/tmp/os-release` in `web`, and prove that the copy is identical.
+    <small>→ [Talking to a Port](#talking-to-a-port-nc) · [Working in a Container](#working-in-a-container)</small>
+
+    1. make `web` wait on port `9001`, and write what it receives into `/tmp/os-release` of `web`;
+    2. send the file from `pc1`, so that both `nc` end by themselves at the end of the file;
+    3. compare the hashes of the two files.
+
+    <details className="reveal">
+    <summary>Hint</summary>
+
+    The redirect must run **inside** `web`: in a shell of `web`, not after `sudo podman exec`. `man nc`: search for
+    `-N`; `man sha256sum`.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. In a shell in `web`: `nc -l 9001 > /tmp/os-release`.
+    2. `nc -N web 9001 < /etc/os-release`; without `-N`, both wait until <kbd>Ctrl</kbd>+<kbd>C</kbd>.
+    3. `sha256sum /etc/os-release` in `pc1` and `sha256sum /tmp/os-release` in `web` print the same hash.
+
+    **Why:** `nc` carries bytes and knows nothing of files: the shell opens the file on each side, as in lab 03.
+
+    </details>
+
+**SSH**
+
+31. **Keys, not passwords**: `erin` is tired of typing the password of `bob`. Log in to `remote` with your SSH key,
+    and prove that no password was used. <small>→ [Logging In](#logging-in-ssh) ·
+    [Working with GitHub](/docs/labs/07#working-with-github)</small>
+
+    1. check that you have an SSH key (from lab 07); if not, make one;
+    2. put your public key on `remote`, for `bob`;
+    3. run `hostname` on `remote`, **forbidding** `ssh` to ask for a password;
+    4. print `~/.ssh/authorized_keys` of `bob`, and compare it with your public key.
+
+    <details className="reveal">
+    <summary>Hint</summary>
+
+    `ls ~/.ssh`; `man ssh-copy-id`; `man ssh_config`: search for `PasswordAuthentication`; `ssh -o <OPTION>=<VALUE>`.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. `ls ~/.ssh` shows `id_ed25519` and `id_ed25519.pub`; otherwise `ssh-keygen -t ed25519`, as in lab 07.
+    2. `ssh-copy-id remote` asks for the password once, and ends with `Number of key(s) added: 1`.
+    3. `ssh -o PasswordAuthentication=no remote hostname` prints `remote`, without a question.
+    4. `ssh remote cat .ssh/authorized_keys` prints the same line as `cat ~/.ssh/id_ed25519.pub`.
+
+    **Why:** the server keeps only your **public** key; the private one never leaves your computer.
+
+    </details>
+
+32. **A new face**: `mallory` could start a server at the address of `remote` and wait for your password. See how
+    `ssh` notices that the server changed. <small>→ [Logging In](#logging-in-ssh)</small>
+
+    1. delete `remote`, and start it again with the same command;
+    2. log in with `ssh remote`: what does `ssh` say, and which line of which file does it name?
+    3. make `ssh` forget the old key, then log in again.
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    2. `WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!`, then `Offending ED25519 key in
+       /home/student/.ssh/known_hosts:<N>`; `ssh` stops, and does not ask for the password.
+    3. `ssh-keygen -R 10.88.0.30`; `ssh remote` asks again about the key, then for the password: the new container
+       does not have your key in `authorized_keys` either.
+
+    **Why:** `ssh` cannot tell a new container from an attacker. On a real server, ask its administrator before you
+    run `ssh-keygen -R`.
+
+    </details>
+
+33. **What the wire sees**: `grace` says that `nc` is as good as `ssh`. Show her what a colleague with `tcpdump` would
+    read from each. <small>→ [Capturing Packets](#capturing-packets-tcpdump) ·
+    [Talking to a Port](#talking-to-a-port-nc) · [Remote Connections: SSH](#remote-connections-ssh)</small>
+
+    1. capture the packets of port `9000` on `podman0`, printing their content as text, while `pc1` sends
+       `my password is uso2026` to `web` with `nc`;
+    2. capture the packets of port `22` while you run `ssh remote hostname`;
+    3. which text can you read in each capture?
+
+    <details className="reveal">
+    <summary>Hint</summary>
+
+    `man tcpdump`: search for `-A`.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. `sudo tcpdump -i podman0 -n -A port 9000`: `my password is uso2026`, in clear.
+    2. `sudo tcpdump -i podman0 -n -A port 22`.
+    3. With `nc`, the whole message; with `ssh`, only the first line of each side, such as `SSH-2.0-OpenSSH_...`, then
+       bytes without meaning: the rest is encrypted.
+
+    </details>
+
+34. **Work from afar**: `dave` must check `remote` without staying logged in. Run commands on it from your computer.
+    <small>→ [Logging In](#logging-in-ssh) · [Copying Files](#copying-files-scp) ·
+    [The Redirect Trap](/docs/labs/05#the-redirect-trap)</small>
+
+    1. count the lines of `/etc/passwd` of `remote` with one `ssh` command; then try `ssh remote wc -l < /etc/passwd`:
+       whose file did it count?
+    2. list the TCP connections of `remote`, with `ssh`: which address does `remote` see for your computer?
+    3. make `~/lab09/photos` with the files `cat.jpg`, `dog.jpg` and `fish.jpg`, copy the whole directory to `remote`,
+       and list it there;
+    4. copy `notes.txt` to `remote` as `copy2.txt`, **without** `scp`.
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. `ssh remote wc -l /etc/passwd`: the file of `remote`; `ssh remote wc -l < /etc/passwd` counted **your** file:
+       your shell did the redirect, before `ssh` started.
+    2. `ssh remote ss -tn`: `ESTAB ... 10.88.0.30:22 10.88.0.1:<PORT>`: your computer, on `podman0`.
+    3. `scp -r photos remote:`; `ssh remote ls photos`: `cat.jpg  dog.jpg  fish.jpg`.
+    4. `ssh remote 'cat > copy2.txt' < notes.txt`: your shell sends the file, `cat` on `remote` writes it;
+       `ssh remote cat copy2.txt` prints `hello from fedora`.
+
+    </details>
+
+35. **Another door**: The administrator of `remote` opens a second SSH server, on port `2222`. Use it from your
+    computer, by address and by alias. <small>→ [Logging In](#logging-in-ssh) · [Copying Files](#copying-files-scp) ·
+    [Short Names: Aliases](#short-names-aliases)</small>
+
+    1. start the second server, then list the TCP ports that wait on `remote`:
+
+       ```bash
+       sudo podman exec -d remote /usr/sbin/sshd -D -e -p 2222
+       ```
+
+    2. run `hostname` on `remote` through port `2222`, then copy `notes.txt` through it, as `copy3.txt`;
+    3. make the alias `remote2222`, and use it for `ssh` and for `scp`;
+    4. find out how `~/.ssh/known_hosts` names the server on port `2222`.
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    1. `ssh remote ss -tln`: `0.0.0.0:22` and `0.0.0.0:2222`.
+    2. `ssh -p 2222 bob@10.88.0.30 hostname`: `remote`, after a question about the key; `scp -P 2222 notes.txt
+       bob@10.88.0.30:copy3.txt`.
+    3. A block `Host remote2222`, with `HostName 10.88.0.30`, `User bob` and `Port 2222`; `ssh remote2222 hostname`,
+       `scp notes.txt remote2222:`.
+    4. `grep 2222 ~/.ssh/known_hosts`: `[10.88.0.30]:2222`: a server is a pair of an address and a port.
+
+    </details>
+
 **DHCP**
 
-25. **The lease**: `dave` wants to know what the DHCP server gave, and for how long. Read the lease of `client`, from
+36. **The lease**: `dave` wants to know what the DHCP server gave, and for how long. Read the lease of `client`, from
     both ends. <small>→ [Asking for an Address](#asking-for-an-address-dhclient)</small>
 
     1. in `client`, print the file of the leases (if `client` was started again, ask for an address first);
@@ -1487,7 +2049,7 @@ again with the commands of exercises 9, 10 and 11.
 
     </details>
 
-26. **DHCP on the wire**: Watch a whole DHCP conversation, then read its fields in Wireshark.
+37. **DHCP on the wire**: Watch a whole DHCP conversation, then read its fields in Wireshark.
     <small>→ [Asking for an Address](#asking-for-an-address-dhclient) · [Capturing Packets](#capturing-packets-tcpdump)</small>
 
     1. in a second terminal, capture the DHCP packets of `podman0`, with details; in `client`, delete the file of the
@@ -1516,7 +2078,7 @@ again with the commands of exercises 9, 10 and 11.
 
 **Capturing**
 
-27. **What the switch shows you**: Find out which frames reach your card.
+38. **What the switch shows you**: Find out which frames reach your card.
     <small>→ [Capturing Packets](#capturing-packets-tcpdump)</small>
 
     1. capture 50 frames of your card with their MAC addresses, and count them by destination.
@@ -1540,7 +2102,7 @@ again with the commands of exercises 9, 10 and 11.
 
 **Troubleshooting**
 
-28. **From the bottom up**: `erin` says that the Internet does not work in `pc1`. Prove that it works, one layer at a
+39. **From the bottom up**: `erin` says that the Internet does not work in `pc1`. Prove that it works, one layer at a
     time. <small>→ [No Internet?](#no-internet)</small>
 
     1. in `pc1`, run the six checks of [No Internet?](#no-internet), in order, and write down the layer of each one;
@@ -1557,17 +2119,21 @@ again with the commands of exercises 9, 10 and 11.
 
 **Clean up**
 
-29. **Clean up**: Delete everything that this lab created.
+40. **Clean up**: Delete everything that this lab created.
 
-    1. delete the containers `pc1`, `web`, `dhcp` and `client`, then the image `lab09` (keep it if you
+    1. delete the containers `pc1`, `pc2`, `web`, `dhcp`, `client` and `remote`, then the image `lab09` (keep it if you
        will do the Challenges, which use `lab09` too);
-    2. delete `~/lab09`, and `/tmp/dhcp.pcap`, which belongs to the user `tcpdump`.
+    2. delete `~/lab09`, and `/tmp/dhcp.pcap`, which belongs to the user `tcpdump`;
+    3. remove the blocks `remote` and `remote2222` from `~/.ssh/config`, and the keys of `10.88.0.30` from
+       `~/.ssh/known_hosts`; keep your SSH key.
 
     <details className="reveal">
     <summary>Check</summary>
 
     1. `sudo podman ps -a` and `sudo podman images` print only their header; `podman0` is gone.
     2. `ls ~/lab09 /tmp/dhcp.pcap` says `No such file or directory` twice.
+    3. `grep remote ~/.ssh/config` prints nothing; after `ssh-keygen -R 10.88.0.30` and
+       `ssh-keygen -R '[10.88.0.30]:2222'`, `grep 10.88.0.30 ~/.ssh/known_hosts` prints nothing.
 
     </details>
 
@@ -1580,9 +2146,11 @@ run it again to start over:
 ```bash
 mkdir -p ~/exam
 cd ~/exam
-sudo podman rm -f -t 0 pc1 web dhcp client lost exam-a exam-b exam-c exam-web exam-dhcp exam-nonet \
-    exam-nodns exam-local &> /dev/null
-sudo podman image exists lab09 || { sudo podman pull ghcr.io/upb-cs-iso/lab09:latest &&
+sudo podman rm -f -t 0 pc1 pc2 web dhcp client lost remote exam-a exam-b exam-c exam-web exam-dhcp exam-nonet \
+    exam-nodns exam-local exam-ssh &> /dev/null
+ssh-keygen -R '[10.88.0.28]:2200' &> /dev/null
+{ sudo podman image exists lab09 && sudo podman run --rm lab09 test -x /usr/bin/nc; } ||
+    { sudo podman pull ghcr.io/upb-cs-iso/lab09:latest &&
     sudo podman tag ghcr.io/upb-cs-iso/lab09:latest lab09 &&
     sudo podman untag localhost/lab09:latest ghcr.io/upb-cs-iso/lab09:latest; }
 run() { sudo podman run -d --name "$1" --hostname "$1" "${@:2}" > /dev/null; }
@@ -1595,19 +2163,22 @@ run exam-dhcp --ip 10.88.0.25 --cap-add NET_ADMIN,NET_RAW lab09 dnsmasq -d --con
 run exam-nonet --network none lab09 sleep infinity
 run exam-nodns --ip 10.88.0.26 --dns 192.0.2.53 lab09 sleep infinity
 run exam-local --ip 10.88.0.27 lab09 python3 -m http.server --bind 127.0.0.1 8080
+run exam-ssh --ip 10.88.0.28 lab09 sh -c 'ssh-keygen -A && mkdir -p /run/sshd && date +%N > /home/bob/secret.txt &&
+    exec /usr/sbin/sshd -D -e -p 2200'
 sudo podman ps --format '{{.Names}}'
 ```
 
 At the end, clean up:
 
 ```bash
-sudo podman rm -f -t 0 exam-a exam-b exam-c exam-web exam-dhcp exam-nonet exam-nodns exam-local
+sudo podman rm -f -t 0 exam-a exam-b exam-c exam-web exam-dhcp exam-nonet exam-nodns exam-local exam-ssh
+ssh-keygen -R '[10.88.0.28]:2200'    # and remove the block exam from ~/.ssh/config
 sudo podman rmi lab09    # only at home: on the lab computers, keep the image
 rm -rf ~/exam
 sudo rm -f /tmp/exam-ping.pcap
 ```
 
-30. **A network report**: Write `~/exam/netinfo.sh`, which prints the four values that your computer needs, one per
+41. **A network report**: Write `~/exam/netinfo.sh`, which prints the four values that your computer needs, one per
     line:
 
     ```
@@ -1629,7 +2200,7 @@ sudo rm -f /tmp/exam-ping.pcap
 
     </details>
 
-31. **Predict the route**: On paper, write how `exam-a` sends a packet to each address: **directly**, **via** a
+42. **Predict the route**: On paper, write how `exam-a` sends a packet to each address: **directly**, **via** a
     gateway, **local** (to itself), or **to all** (a broadcast). Prove each answer with one command in `exam-a`.
 
     `10.88.0.22`, `10.88.0.1`, `10.89.0.5`, the address of your computer on its card, `8.8.8.8`, `127.0.0.1`,
@@ -1650,7 +2221,7 @@ sudo rm -f /tmp/exam-ping.pcap
 
     </details>
 
-32. **Three broken containers**: `exam-nonet` and `exam-nodns` cannot open `https://upb.ro`, and `exam-a` cannot open
+43. **Three broken containers**: `exam-nonet` and `exam-nodns` cannot open `https://upb.ro`, and `exam-a` cannot open
     port `8080` of `exam-local`. For each, find the **first** check of [No Internet?](#no-internet) that fails, its
     layer, and the cause, with the command that proves it. Do not repair them.
 
@@ -1665,7 +2236,7 @@ sudo rm -f /tmp/exam-ping.pcap
 
     </details>
 
-33. **Find the server**: `exam-web` runs a web server on a port between `5000` and `5999`. Find it **from `exam-a`**,
+44. **Find the server**: `exam-web` runs a web server on a port between `5000` and `5999`. Find it **from `exam-a`**,
     without looking inside `exam-web` (no `podman ps`, `inspect`, `logs` or `exec exam-web`). Write it in
     `~/exam/port.txt`, and say why `ss` on your computer does not show it.
 
@@ -1674,12 +2245,14 @@ sudo rm -f /tmp/exam-ping.pcap
 
     - `cat ~/exam/port.txt` equals the port in `sudo podman exec exam-web ss -tlnH`, and
       `sudo podman exec exam-a curl -s "http://10.88.0.24:$(cat ~/exam/port.txt)/" | head -1` prints `<!DOCTYPE HTML>`.
-    - It was found in `exam-a`, for example with a loop over `5000` - `5999` that opens `/dev/tcp/10.88.0.24/<PORT>`.
+    - It was found in `exam-a`, for example with `nc -zv 10.88.0.24 5000-5999 2>&1 | grep succeeded` (`-v` prints a
+      line for each closed port too, on `stderr`), or with a loop over `5000` - `5999` that opens
+      `/dev/tcp/10.88.0.24/<PORT>`.
     - Why: the port is in the network of the container, not of your computer.
 
     </details>
 
-34. **The DHCP lease**: Give `exam-c` an address from `exam-dhcp`, and keep it. Write in `~/exam/lease.txt`, from its
+45. **The DHCP lease**: Give `exam-c` an address from `exam-dhcp`, and keep it. Write in `~/exam/lease.txt`, from its
     lease, the lines `server: <IP>`, `lease: <SECONDS>`, `router: <IP>` and `dns: <IP>`.
 
     <details className="reveal">
@@ -1691,7 +2264,7 @@ sudo rm -f /tmp/exam-ping.pcap
 
     </details>
 
-35. **Exactly four packets**: Save in `/tmp/exam-ping.pcap` only the 4 ICMP packets of `ping -c 2 10.88.0.22` run in
+46. **Exactly four packets**: Save in `/tmp/exam-ping.pcap` only the 4 ICMP packets of `ping -c 2 10.88.0.22` run in
     `exam-a`. The capture stops by itself.
 
     <details className="reveal">
@@ -1703,7 +2276,7 @@ sudo rm -f /tmp/exam-ping.pcap
 
     </details>
 
-36. **The four addresses of a ping**: `exam-a` pings `8.8.8.8` once. On paper, write the source and destination MAC
+47. **The four addresses of a ping**: `exam-a` pings `8.8.8.8` once. On paper, write the source and destination MAC
     and IP addresses of the _echo request_ as it crosses `podman0`, and as it crosses your card: the value of each,
     and whose card or computer it belongs to. Prove each line with `tcpdump`.
 
@@ -1719,6 +2292,32 @@ sudo rm -f /tmp/exam-ping.pcap
 
     </details>
 
+48. **A greeting by name**: DNS does not know `exam-b`. Make `exam-a` reach it by its name, and make `exam-b` answer
+    every client of its TCP port `7777` with the line `hello from exam-b`, also after you close all your terminals.
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    - `sudo podman exec exam-a getent hosts exam-b` prints `10.88.0.22` and `exam-b`.
+    - `sudo podman exec exam-a nc -w 2 exam-b 7777 < /dev/null`, run twice, prints `hello from exam-b` both times; for
+      example, after `sudo podman exec -d exam-b sh -c 'while true; do echo hello from exam-b | nc -l -N 7777; done'`.
+    - `sudo podman exec exam-b ss -tln` shows `0.0.0.0:7777`.
+
+    </details>
+
+49. **An alias for the exam**: `exam-ssh` runs an SSH server on port `2200`, for the user `bob` (password `uso2026`),
+    who has a file `secret.txt`. Make an SSH alias `exam`, so that `ssh exam` logs in as `bob` **without** a password,
+    and copy `secret.txt` to `~/exam/secret.txt`.
+
+    <details className="reveal">
+    <summary>Check</summary>
+
+    - `ssh -G exam | grep -E '^(hostname|user|port) '` prints `hostname 10.88.0.28`, `user bob` and `port 2200`.
+    - `ssh -o BatchMode=yes exam hostname` prints `exam-ssh` (`BatchMode` forbids every question, the password too).
+    - `ssh exam cat secret.txt | cmp - ~/exam/secret.txt` prints nothing.
+
+    </details>
+
 ## Wrap-up Questions
 
 Use the **last 5 minutes** of the lab to answer these questions together with your colleagues and the teaching
@@ -1729,8 +2328,8 @@ assistant. There are no wrong answers for the last two.
 3. Why is no reply to `ping` not a proof that a computer is down?
 4. How does the kernel choose where to send a packet? What is the **default gateway** for?
 5. How is a **container** different from a virtual machine, and from an **image**? Who is its router?
-6. What is a **port**? What is the difference between **TCP** and **UDP**?
-7. What does **DNS** do? What still works without it?
+6. What is a **port**? What is the difference between **TCP** and **UDP**? What does `ssh` add to a bare `nc`?
+7. What does **DNS** do? Where does a computer look for a name **before** DNS, and why does `host` not see it?
 8. Which four values does **DHCP** give, and with which four messages?
 9. Which command of today will you use first, the next time the Internet does not work?
 10. What surprised you most about the network of your computer?

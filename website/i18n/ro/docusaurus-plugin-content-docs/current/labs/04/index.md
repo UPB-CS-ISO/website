@@ -2,10 +2,10 @@
 
 În al treilea laborator ați învățat să redirectați ce citește și ce scrie o comandă și să inspectați procesele din
 sistem. Acum ne uităm mai atent la **shell** și la **terminalul** în care rulează. Porniți comenzi în
-**background**, le opriți, le aduceți înapoi și le trimiteți **semnale**. Definiți **variabile** și vedeți care dintre
-ele ajung la comenzile pe care le porniți. La final aflați exact ce face shell-ul cu o linie de text
-înainte să pornească o comandă: cum o împarte în **cuvinte**, ce fac **ghilimelele** și **globurile** și cum găsește
-**programul** de rulat.
+**background**, le opriți, le aduceți înapoi, le trimiteți **semnale** și le schimbați **prioritatea**. Definiți
+**variabile** și vedeți care dintre ele ajung la comenzile pe care le porniți. La final aflați exact ce face shell-ul
+cu o linie de text înainte să pornească o comandă: cum o împarte în **cuvinte**, ce fac **ghilimelele** și
+**globurile** și cum găsește **programul** de rulat.
 
 Ideea cea mai importantă a laboratorului este că o comandă nu vede niciodată ce tastați. Shell-ul citește linia,
 înlocuiește variabilele și globurile, elimină ghilimelele, pregătește redirectările, găsește programul și abia apoi îl
@@ -18,6 +18,7 @@ pornește, cu o listă de cuvinte drept parametri.
 - Să rulați comenzi în **background** și să le gestionați ca **job-uri** cu `&`, `jobs`, `fg`, `bg` și `kill %N`
 - Să vedeți cum sunt grupate procesele unui terminal în **grupuri de procese** și **sesiuni** și să lăsați o comandă să
   ruleze și după ce se închide terminalul, cu `nohup`
+- Să schimbați **prioritatea** unui proces cu `nice` și `renice` și s-o vedeți cu `ps` și `top`
 - Să folosiți **variabile de shell** și **variabile de mediu**, cu `export`, `unset`, `printenv` și `env`, precum și
   parametrii speciali `$?`, `$$` și `$!`
 - Să împărțiți o linie de comandă în **părțile** ei: atribuirile, comanda, parametrii și redirectările
@@ -38,7 +39,8 @@ pornește, cu o listă de cuvinte drept parametri.
    - Capitolul 11 - _Introduction to Shell Scripts_, secțiunea 11.2
 3. Slide-urile cursului: [04. Interfața în linia de comandă](/docs/lectures/04)
 4. Paginile de manual: `man bash` (căutați `QUOTING`, `EXPANSION`, `Pathname Expansion`, `JOB CONTROL`, `SIGNALS` și
-   `Shell Variables`), `man 7 signal`, `man kill`, `man nohup`, `man env`, `man printenv`, `man tty` și `man ps`
+   `Shell Variables`), `man 7 signal`, `man kill`, `man nohup`, `man nice`, `man renice`, `man taskset`, `man top`,
+   `man env`, `man printenv`, `man tty` și `man ps`
 
 ## Terminale {/* #terminals */}
 
@@ -46,18 +48,18 @@ Pe vremuri, un calculator era folosit în comun de mulți utilizatori. Fiecare a
 ecran (sau o imprimantă), fără procesor, legate printr-un cablu de calculator. Aceste terminale erau _TeleTypes_
 (teleimprimatoare), de aceea Linux încă numește un terminal **TTY**.
 
-![Un mainframe, multe terminale](./mainframe-terminals.png)
+![Un mainframe, multe terminale](./images/mainframe-terminals.svg)
 
 Terminalele doar trimiteau tastele către calculator și afișau ce primeau înapoi: toate programele rulau pe mainframe.
 
 Astăzi, nucleul îi dă fiecărui program care rulează într-un terminal un **dispozitiv de terminal**, un fișier special
 din `/dev`. Programul citește tastele din el și scrie textul în el, prin descriptorii de fișier `0`, `1` și `2`.
 
-| Dispozitiv                              | Ce este                                                                                            |
-| --------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `/dev/tty1` ... `/dev/tty6`             | **terminalele virtuale** ale nucleului: fiecare folosește ecranul și tastatura calculatorului, pe rând |
-| `/dev/pts/0`, `/dev/pts/1`, ...         | **pseudoterminalele**: câte unul pentru fiecare fereastră sau tab de terminal și pentru fiecare conexiune SSH |
-| `/dev/tty`                              | întotdeauna terminalul procesului care îl deschide                                                 |
+| Dispozitiv                      | Ce este                                                                                                       | În `ps`                              |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| `/dev/tty1`, `/dev/tty2`, ...   | **terminalele virtuale** ale nucleului: fiecare folosește ecranul și tastatura calculatorului, pe rând        | `tty1`                               |
+| `/dev/pts/0`, `/dev/pts/1`, ... | **pseudoterminalele**: câte unul pentru fiecare fereastră sau tab de terminal și pentru fiecare conexiune SSH | `pts/0`                              |
+| `/dev/tty`                      | nu este un terminal separat: o **scurtătură** către terminalul procesului care îl deschide                    | niciodată: `ps` îl arată pe cel real |
 
 ### Terminale virtuale {/* #virtual-terminals */}
 
@@ -65,12 +67,12 @@ Un calculator de azi are un singur ecran și o singură tastatură, dar nucleul 
 **terminalele virtuale** (*virtual terminals*). Fiecare funcționează ca unul dintre terminalele de odinioară, cu propria
 autentificare și propriile programe, însă pe ecran apare doar unul la un moment dat.
 
-![Terminale virtuale](./virtual-teletype-shell.png)
+![Terminale virtuale](./images/virtual-terminals.svg)
 
-În imaginea de mai sus, pe `/dev/tty1`, `agetty` a afișat promptul de autentificare, iar după autentificare shell-ul
-lui `alice`, `bash`, folosește același terminal. Și interfața grafică rulează într-unul dintre terminalele virtuale, de
-obicei în primul sau în al doilea. Înainte să plecați din ea, aflați în care, ca să știți cum vă întoarceți. Rulați
-într-un terminal din Sway:
+În imaginea de mai sus, pe `/dev/tty3`, `agetty` a afișat promptul de autentificare, iar după autentificare shell-ul
+lui `student`, `bash`, folosește același terminal. Și interfața grafică rulează într-unul dintre terminalele virtuale,
+de obicei în primul sau în al doilea. Înainte să plecați din ea, aflați în care, ca să știți cum vă întoarceți.
+Rulați într-un terminal din Sway:
 
 ```shell-session
 [student@fedora ~]$ loginctl show-session $XDG_SESSION_ID -p VTNr
@@ -80,10 +82,10 @@ VTNr=2
 `loginctl` îi cere lui `systemd` informații despre sesiunea voastră: în cazul de față, Sway rulează în al doilea
 terminal virtual, `/dev/tty2`. <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F&lt;n&gt;</kbd> comută pe terminalul virtual `n`:
 
-| Combinație de taste                                            | Unde ajungeți                                                              |
-| -------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F3</kbd> ... <kbd>F6</kbd> | un terminal în mod text, `/dev/tty3` ... `/dev/tty6`                       |
-| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F2</kbd>                   | înapoi în Sway, dacă `VTNr` este `2` (<kbd>F1</kbd> dacă este `1`)         |
+| Combinație de taste                                            | Unde ajungeți                                                      |
+| -------------------------------------------------------------- | ------------------------------------------------------------------ |
+| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F3</kbd> ... <kbd>F6</kbd> | un terminal în mod text, `/dev/tty3` ... `/dev/tty6`               |
+| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F2</kbd>                   | înapoi în Sway, dacă `VTNr` este `2` (<kbd>F1</kbd> dacă este `1`) |
 
 Într-un terminal în mod text, un program numit `agetty` așteaptă un utilizator. Autentificați-vă cu utilizatorul și
 parola: `login` le verifică și pornește shell-ul, `bash`.
@@ -125,13 +127,13 @@ terminal** (*terminal emulator*): `foot`, `kitty`, `ptyxis`, `alacritty`, `ghost
 emulator de terminal îi cere nucleului un **pseudoterminal** (*pseudo terminal*): deschide `/dev/ptmx`, iar nucleul
 creează un nou `/dev/pts/<n>`.
 
-![Interfața grafică și pseudoterminalele](./terminal-emulator.png)
+![Interfața grafică și pseudoterminalele](./images/terminal-emulator.svg)
 
 Un pseudoterminal are două capete. Emulatorul de terminal păstrează un capăt, **master**-ul, pe care îl citește și îl
 scrie ca pe un fișier. Celălalt capăt, **slave**-ul, este fișierul `/dev/pts/<n>` și se comportă exact ca un terminal
 adevărat. Când pornește shell-ul, emulatorul redirectează `/dev/pts/<n>` ca `0`, `1` și `2` ale shell-ului.
 
-![Un pseudoterminal](./pseudo-terminal.png)
+![Un pseudoterminal](./images/pseudo-terminal.svg)
 
 Emulatorul scrie în master tastele pe care le apăsați, iar shell-ul le citește din slave. Ce scrie shell-ul în slave
 iese prin master, iar emulatorul desenează în fereastra lui. Shell-ul nu știe că există o fereastră: el vede doar un
@@ -168,13 +170,13 @@ nume care începe cu `SIG`. Când sosește un semnal, procesul se oprește din c
 semnalului sau, dacă are una, propria **rutină de tratare a semnalului** (*signal handler*), apoi își continuă
 treaba.
 
-| Acțiune implicită | Ce se întâmplă cu procesul                                            |
-| -------------- | ------------------------------------------------------------------------ |
-| _Term_    | se încheie                                                               |
-| _Core_    | se încheie și lasă o copie a memoriei sale (un _core dump_), pentru depanare |
-| _Stop_         | este pus pe pauză, până primește `SIGCONT`                               |
-| _Cont_     | își continuă execuția, dacă era oprit; altfel nu se întâmplă nimic       |
-| _Ign_       | nimic, semnalul este ignorat                                             |
+| Acțiune implicită | Ce se întâmplă cu procesul                                                   |
+| ----------------- | ---------------------------------------------------------------------------- |
+| _Term_            | se încheie                                                                   |
+| _Core_            | se încheie și lasă o copie a memoriei sale (un _core dump_), pentru depanare |
+| _Stop_            | este pus pe pauză, până primește `SIGCONT`                                   |
+| _Cont_            | își continuă execuția, dacă era oprit; altfel nu se întâmplă nimic           |
+| _Ign_             | nimic, semnalul este ignorat                                                 |
 
 :::info
 
@@ -185,17 +187,17 @@ afișează, cel mai nou la final.
 
 Semnalele pe care le veți folosi cel mai des:
 
-| Număr  | Semnal    | Acțiune implicită | Se trimite când                                                           | Poate fi tratat? |
-| ------ | --------- | -------------- | ---------------------------------------------------------------------------- | --------------- |
-| `1`    | `SIGHUP`  | Term      | s-a închis terminalul (_hang up_)                                            | da              |
-| `2`    | `SIGINT`  | Term      | ați apăsat <kbd>Ctrl</kbd>+<kbd>C</kbd> (_interrupt_)                        | da              |
-| `3`    | `SIGQUIT` | Core      | ați apăsat <kbd>Ctrl</kbd>+<kbd>\\</kbd>                                      | da              |
-| `9`    | `SIGKILL` | Term      | cineva vrea ca procesul să se încheie **acum**                               | **nu**          |
-| `15`   | `SIGTERM` | Term      | cineva îi cere procesului să se încheie; semnalul implicit al lui `kill`     | da              |
-| `18`   | `SIGCONT` | Cont       | `fg` sau `bg` continuă un job oprit                                          | da, dar procesul continuă oricum |
-| `19`   | `SIGSTOP` | Stop           | cineva vrea ca procesul să se oprească **acum**                              | **nu**          |
-| `20`   | `SIGTSTP` | Stop           | ați apăsat <kbd>Ctrl</kbd>+<kbd>Z</kbd>                                       | da              |
-| `21`   | `SIGTTIN` | Stop           | un proces din background a încercat să citească din terminal                 | da              |
+| Număr | Semnal    | Acțiune implicită | Se trimite când                                                          | Poate fi tratat?                 |
+| ----- | --------- | ----------------- | ------------------------------------------------------------------------ | -------------------------------- |
+| `1`   | `SIGHUP`  | Term              | s-a închis terminalul (_hang up_)                                        | da                               |
+| `2`   | `SIGINT`  | Term              | ați apăsat <kbd>Ctrl</kbd>+<kbd>C</kbd> (_interrupt_)                    | da                               |
+| `3`   | `SIGQUIT` | Core              | ați apăsat <kbd>Ctrl</kbd>+<kbd>\\</kbd>                                 | da                               |
+| `9`   | `SIGKILL` | Term              | cineva vrea ca procesul să se încheie **acum**                           | **nu**                           |
+| `15`  | `SIGTERM` | Term              | cineva îi cere procesului să se încheie; semnalul implicit al lui `kill` | da                               |
+| `18`  | `SIGCONT` | Cont              | `fg` sau `bg` continuă un job oprit                                      | da, dar procesul continuă oricum |
+| `19`  | `SIGSTOP` | Stop              | cineva vrea ca procesul să se oprească **acum**                          | **nu**                           |
+| `20`  | `SIGTSTP` | Stop              | ați apăsat <kbd>Ctrl</kbd>+<kbd>Z</kbd>                                  | da                               |
+| `21`  | `SIGTTIN` | Stop              | un proces din background a încercat să citească din terminal             | da                               |
 
 Numerele de la `18` la `21` sunt valabile pe calculatoarele x86 și ARM; alte procesoare folosesc alte numere. În
 comenzi folosiți **numele**, `kill -CONT`, nu `kill -18`: ele merg peste tot. Lista completă se găsește în
@@ -205,16 +207,16 @@ comenzi folosiți **numele**, `kill -CONT`, nu `kill -18`: ele merg peste tot. L
 
 În ciuda numelui, `kill` **trimite un semnal**. Doar `SIGTERM`, semnalul implicit, îi cere procesului să se încheie.
 
-| Comandă                         | Ce face                                                         |
-| ------------------------------- | --------------------------------------------------------------- |
-| `kill -l`                       | Listează toate semnalele, cu numerele lor                       |
-| `kill -l <NUMBER>`         | Afișează numele unui semnal: `kill -l 15` afișează `TERM`       |
-| `kill <PID>`                    | Îi trimite procesului `SIGTERM`, semnalul implicit              |
-| `kill -KILL <PID>`              | Trimite `SIGKILL`; `kill -9 <PID>` și `kill -SIGKILL <PID>` fac același lucru |
-| `kill -STOP <PID>`              | Oprește procesul                                                |
-| `kill -CONT <PID>`              | Continuă procesul oprit                                         |
-| `kill <PID1> <PID2> ...`        | Trimite semnalul (`SIGTERM` sau cel pe care îl dați) mai multor procese |
-| `kill %<N>`                     | Trimite semnalul job-ului `N` al acestui shell (vedeți [job-urile](#foreground-and-background)) |
+| Comandă                  | Ce face                                                                                         |
+| ------------------------ | ----------------------------------------------------------------------------------------------- |
+| `kill -l`                | Listează toate semnalele, cu numerele lor                                                       |
+| `kill -l <NUMBER>`       | Afișează numele unui semnal: `kill -l 15` afișează `TERM`                                       |
+| `kill <PID>`             | Îi trimite procesului `SIGTERM`, semnalul implicit                                              |
+| `kill -KILL <PID>`       | Trimite `SIGKILL`; `kill -9 <PID>` și `kill -SIGKILL <PID>` fac același lucru                   |
+| `kill -STOP <PID>`       | Oprește procesul                                                                                |
+| `kill -CONT <PID>`       | Continuă procesul oprit                                                                         |
+| `kill <PID1> <PID2> ...` | Trimite semnalul (`SIGTERM` sau cel pe care îl dați) mai multor procese                         |
+| `kill %<N>`              | Trimite semnalul job-ului `N` al acestui shell (vedeți [job-urile](#foreground-and-background)) |
 
 Pornim `sleep 1000` în al doilea terminal și îi trimitem semnale din primul:
 
@@ -224,19 +226,22 @@ Pornim `sleep 1000` în al doilea terminal și îi trimitem semnale din primul:
 [student@fedora ~]$ kill -STOP 3150
 [student@fedora ~]$ ps -o pid,stat,cmd -p 3150
     PID STAT CMD
-   3150 T+   sleep 1000
+   3150 T    sleep 1000
 [student@fedora ~]$ kill -CONT 3150
 [student@fedora ~]$ ps -o pid,stat,cmd -p 3150
     PID STAT CMD
-   3150 S+   sleep 1000
+   3150 S    sleep 1000
 [student@fedora ~]$ kill 3150
 [student@fedora ~]$ ps -o pid,stat,cmd -p 3150
     PID STAT CMD
 ```
 
-- `SIGSTOP` a pus `sleep` pe pauză: starea lui a devenit `T` (oprit).
-- `SIGCONT` l-a făcut să continue: așteaptă din nou (`S`).
-- `SIGTERM` l-a încheiat: `ps` nu mai găsește niciun proces cu acest PID, iar al doilea terminal afișează `Terminated`.
+- `SIGSTOP` a pus `sleep` pe pauză: starea lui a devenit `T` (oprit). Al doilea shell a afișat
+  `[1]+  Stopped (signal)` și a luat înapoi terminalul, așa că `sleep` a pierdut `+`-ul din foreground: acum este un
+  job în background.
+- `SIGCONT` l-a făcut să continue, tot în background: așteaptă din nou (`S`).
+- `SIGTERM` l-a încheiat: `ps` nu mai găsește niciun proces cu acest PID, iar al doilea shell afișează
+  `[1]+  Terminated` înainte de următorul prompt.
 
 :::caution
 
@@ -250,12 +255,12 @@ Folosiți `kill -KILL` doar când `kill` simplu nu merge. `SIGTERM` îi lasă pr
 Terminalul transformă unele taste în semnale pentru procesul care rulează în **foreground** (*în prim-plan*), adică
 cel care citește tastatura:
 
-| Combinație de taste           | Trimite   | Ce se întâmplă, implicit                                                     |
-| ----------------------------- | --------- | ---------------------------------------------------------------------------- |
-| <kbd>Ctrl</kbd>+<kbd>C</kbd>  | `SIGINT`  | job-ul din foreground se încheie                                             |
-| <kbd>Ctrl</kbd>+<kbd>\\</kbd> | `SIGQUIT` | job-ul din foreground se încheie, iar sistemul salvează un core dump         |
-| <kbd>Ctrl</kbd>+<kbd>Z</kbd>  | `SIGTSTP` | job-ul din foreground este oprit, iar shell-ul afișează promptul (vedeți [mai jos](#foreground-and-background)) |
-| <kbd>Ctrl</kbd>+<kbd>D</kbd>  | niciun semnal | la începutul unei linii, _sfârșit de fișier_ (*end of file*): programul nu mai citește nimic |
+| Combinație de taste           | Trimite       | Ce se întâmplă, implicit                                                                                        |
+| ----------------------------- | ------------- | --------------------------------------------------------------------------------------------------------------- |
+| <kbd>Ctrl</kbd>+<kbd>C</kbd>  | `SIGINT`      | job-ul din foreground se încheie                                                                                |
+| <kbd>Ctrl</kbd>+<kbd>\\</kbd> | `SIGQUIT`     | job-ul din foreground se încheie, iar sistemul salvează un core dump                                            |
+| <kbd>Ctrl</kbd>+<kbd>Z</kbd>  | `SIGTSTP`     | job-ul din foreground este oprit, iar shell-ul afișează promptul (vedeți [mai jos](#foreground-and-background)) |
+| <kbd>Ctrl</kbd>+<kbd>D</kbd>  | niciun semnal | la începutul unei linii, _sfârșit de fișier_ (*end of file*): programul nu mai citește nimic                    |
 
 ```shell-session
 [student@fedora ~]$ sleep 100
@@ -313,12 +318,12 @@ working
   continuat să lucreze.
 - <kbd>Ctrl</kbd>+<kbd>\\</kbd> a trimis `SIGQUIT`, pentru care nu există o rutină de tratare: scriptul s-a încheiat.
 
-| Comandă                         | Ce face                                                         |
-| ------------------------------- | --------------------------------------------------------------- |
-| `trap '<command>' <SIGNAL>`     | Rulează `command` când sosește `SIGNAL`; ghilimelele fac din ea **un singur** cuvânt |
-| `trap '' <SIGNAL>`              | **Ignoră** semnalul                                             |
-| `trap - <SIGNAL>`               | Revine la acțiunea implicită                                    |
-| `trap -p`                       | Afișează rutinele de tratare                                    |
+| Comandă                     | Ce face                                                                              |
+| --------------------------- | ------------------------------------------------------------------------------------ |
+| `trap '<command>' <SIGNAL>` | Rulează `command` când sosește `SIGNAL`; ghilimelele fac din ea **un singur** cuvânt |
+| `trap '' <SIGNAL>`          | **Ignoră** semnalul                                                                  |
+| `trap - <SIGNAL>`           | Revine la acțiunea implicită                                                         |
+| `trap -p`                   | Afișează rutinele de tratare                                                         |
 
 :::info
 
@@ -345,7 +350,7 @@ Shell-ul poate porni comenzi și în **background** (*în fundal*). Acestea se n
 așteaptă și afișează imediat promptul, așa că ele rulează în același timp cu comenzile pe care le tastați. Un job este
 fie _în rulare_ (*running*), fie _oprit_ (*stopped*).
 
-![Foreground și background](./fg-and-bg.png)
+![Foreground și background](./images/fg-and-bg.svg)
 
 O comandă pornește în foreground (`cmd`) sau în background (`cmd &`). <kbd>Ctrl</kbd>+<kbd>Z</kbd> oprește procesul
 din foreground și îl mută în background, `bg` continuă în background un job oprit, iar `fg` aduce un job înapoi în
@@ -377,15 +382,15 @@ Puneți `&` la finalul unei comenzi ca s-o rulați în background:
 - `%1` înseamnă _job-ul 1_: `kill %1` i-a trimis `SIGTERM`, iar shell-ul a anunțat că s-a încheiat când a afișat
   următorul prompt.
 
-| Comandă        | Ce face                                                              |
-| -------------- | -------------------------------------------------------------------- |
-| `command &`    | Rulează `command` în background, ca job                              |
-| `jobs`         | Listează job-urile acestui shell                                     |
-| `jobs -l`      | Le listează împreună cu PID-urile lor                                |
-| `fg %<N>`      | Aduce job-ul `N` în **foreground** (și îl continuă, dacă este oprit) |
-| `bg %<N>`      | Continuă în **background** job-ul **oprit** `N`                      |
-| `kill %<N>`    | Trimite `SIGTERM` job-ului `N`                                       |
-| `fg`, `bg`     | Fără `%<N>`, lucrează cu job-ul curent, cel marcat cu `+`            |
+| Comandă     | Ce face                                                              |
+| ----------- | -------------------------------------------------------------------- |
+| `command &` | Rulează `command` în background, ca job                              |
+| `jobs`      | Listează job-urile acestui shell                                     |
+| `jobs -l`   | Le listează împreună cu PID-urile lor                                |
+| `fg %<N>`   | Aduce job-ul `N` în **foreground** (și îl continuă, dacă este oprit) |
+| `bg %<N>`   | Continuă în **background** job-ul **oprit** `N`                      |
+| `kill %<N>` | Trimite `SIGTERM` job-ului `N`                                       |
+| `fg`, `bg`  | Fără `%<N>`, lucrează cu job-ul curent, cel marcat cu `+`            |
 
 :::caution
 
@@ -464,10 +469,10 @@ doilea `exit` îl închide (și încheie job-urile).
 
 Nucleul grupează procesele unui terminal pe două niveluri:
 
-| Grup              | Ce este                                                                    | ID-ul lui: PID-ul **liderului**                  | Liderul                                        |
-| ----------------- | -------------------------------------------------------------------------- | ------------------------------------------------ | ---------------------------------------------- |
-| **grup de procese** (*process group*) | un **job**: toate procesele unei linii de comandă; `sleep 100 \| cat` este un grup de două procese | `PGID`: primul proces din linia de comandă | **liderul grupului**                           |
-| **sesiune** (*session*) | toate grupurile de procese ale **unui terminal**                     | `SID`, PID-ul shell-ului                         | **liderul sesiunii**: shell-ul, `s` în `STAT`  |
+| Grup                                  | Ce este                                                                                            | ID-ul lui: PID-ul **liderului**            | Liderul                                       |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------ | --------------------------------------------- |
+| **grup de procese** (*process group*) | un **job**: toate procesele unei linii de comandă; `sleep 100 \| cat` este un grup de două procese | `PGID`: primul proces din linia de comandă | **liderul grupului**                          |
+| **sesiune** (*session*)               | toate grupurile de procese ale **unui terminal**                                                   | `SID`, PID-ul shell-ului                   | **liderul sesiunii**: shell-ul, `s` în `STAT` |
 
 Terminalul este **terminalul de control** (*controlling terminal*) al sesiunii. Intrarea lui și semnalele tastelor
 (<kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>Z</kbd>, ...) merg la **grupul de procese din foreground**, deci
@@ -516,8 +521,8 @@ nohup: ignoring input
 ```
 
 - `sleep 1000` a primit `SIGHUP` și s-a încheiat.
-- `sleep 2000` l-a ignorat și rulează în continuare, fără terminal (`?`); părintele lui s-a încheiat, așa că noul
-  părinte este procesul cu PID-ul `1`.
+- `sleep 2000` l-a ignorat și rulează în continuare, fără terminal (`?`). Părintele lui s-a încheiat, așa că a fost
+  adoptat: noul părinte este procesul cu PID-ul `1` sau un proces care adoptă orfanii, cum este `systemd --user`.
 
 :::info
 
@@ -533,6 +538,64 @@ continuare, fără terminal, chiar și fără `nohup`.
 
 :::
 
+## Prioritatea proceselor: `nice` și `renice` {/* #process-priority-nice-and-renice */}
+
+Când vor să ruleze mai multe procese decât există procesoare, **planificatorul** (_scheduler_, partea din kernel care
+alege ce proces rulează în continuare) împarte timpul procesoarelor între ele. **Niceness**-ul unui proces îi spune
+cum: un număr de la `-20` la `19`, implicit `0`, pe care un copil îl moștenește de la părinte. Un proces mai **nice**
+(cu un număr mai mare) are o **prioritate mai mică**: primește mai puțin timp de procesor când îl vor și alte procese.
+
+Gândiți-vă la coada de la automatul de cafea: o persoană politicoasă îi lasă pe ceilalți să treacă înainte, dar tot
+primește o cafea când nu mai așteaptă nimeni.
+
+| Comandă                  | Ce face                                                                             |
+| ------------------------ | ----------------------------------------------------------------------------------- |
+| `nice`                   | Afișează niceness-ul shell-ului                                                     |
+| `nice -n <N> <COMMAND>`  | Rulează comanda cu un niceness mai mare cu `N`; `nice <COMMAND>` adaugă `10`        |
+| `renice -n <N> -p <PID>` | Setează la `N` niceness-ul unui proces care rulează                                 |
+| `ps -o pid,ni,pcpu,comm` | Arată niceness-ul (`NI`) și partea din procesor (`%CPU`) de la pornirea procesului  |
+| `top -p <PID1>,<PID2>`   | Arată niceness-ul (`NI`) și partea din procesor (`%CPU`) acum, la fiecare 3 secunde |
+
+`yes` afișează `y` la nesfârșit, așa că vrea mereu procesorul. `taskset -c 0` rulează ambele copii doar pe primul
+procesor, ca să concureze. După câteva secunde:
+
+```shell-session
+[student@fedora ~]$ nice
+0
+[student@fedora ~]$ taskset -c 0 yes > /dev/null &
+[1] 5100
+[student@fedora ~]$ taskset -c 0 nice -n 10 yes > /dev/null &
+[2] 5101
+[student@fedora ~]$ ps -o pid,ni,pcpu,stat,comm -p 5100,5101
+    PID  NI %CPU STAT COMMAND
+   5100   0 90.2 R    yes
+   5101  10  9.6 RN   yes
+[student@fedora ~]$ renice -n 15 -p 5101
+5101 (process ID) old priority 10, new priority 15
+[student@fedora ~]$ renice -n 10 -p 5101
+renice: failed to set priority for 5101 (process ID): Permission denied
+[student@fedora ~]$ kill %1 %2
+```
+
+- `nice -n 10` a pornit al doilea `yes` cu niceness-ul `10`: a primit cam o zecime din procesor, iar `N` din `STAT` îl
+  marchează ca mai nice.
+- `renice` i-a mărit niceness-ul la `15`, dar nu l-a putut coborî înapoi la `10`.
+
+:::caution
+
+Un utilizator poate doar să **mărească** niceness-ul proceselor sale. Ca să-l micșorați, chiar și înapoi la valoarea
+veche, aveți nevoie de `root` (`sudo renice`).
+
+:::
+
+:::note
+
+Porniți procesele pe care le comparați din **același** terminal: kernelul împarte întâi procesorul între sesiuni (vedeți
+[Sesiuni și grupuri de procese](#sessions-and-process-groups)) și abia apoi între procesele fiecărei sesiuni, după
+niceness.
+
+:::
+
 ## Variabile de mediu {/* #environment-variables */}
 
 Fiecare proces are un **mediu** (*environment*): o listă de variabile, fiecare scrisă ca `NAME=value`. Programele îl
@@ -543,12 +606,12 @@ convenție, se scriu cu **MAJUSCULE**.
 Un proces își **primește** mediul de la părinte când pornește: de obicei o **copie** a mediului părintelui. De acolo
 înainte, cele două sunt separate: o schimbare într-unul nu ajunge în celălalt.
 
-| Comandă            | Ce face                                                             |
-| ------------------ | ------------------------------------------------------------------- |
-| `printenv`         | Afișează toate variabilele de mediu                                 |
-| `printenv <NAME>`  | Afișează valoarea unei variabile                                    |
-| `env`              | Afișează toate variabilele de mediu, ca `printenv`                  |
-| `echo $NAME`       | **Shell-ul** înlocuiește `$NAME` cu valoarea ei, apoi `echo` o afișează |
+| Comandă           | Ce face                                                                 |
+| ----------------- | ----------------------------------------------------------------------- |
+| `printenv`        | Afișează toate variabilele de mediu                                     |
+| `printenv <NAME>` | Afișează valoarea unei variabile                                        |
+| `env`             | Afișează toate variabilele de mediu, ca `printenv`                      |
+| `echo $NAME`      | **Shell-ul** înlocuiește `$NAME` cu valoarea ei, apoi `echo` o afișează |
 
 ```shell-session
 [student@fedora ~]$ printenv HOME
@@ -566,14 +629,14 @@ Shell-ul are două feluri de variabile:
 - **variabile de shell**: există doar în interiorul acestui shell;
 - **variabile de mediu**: fac parte din mediu, deci fiecare comandă pornită din acest shell primește o copie a lor.
 
-| Sintaxă                 | Ce face                                                                      |
-| ----------------------- | ---------------------------------------------------------------------------- |
-| `NAME=value`            | Creează o **variabilă de shell** sau schimbă valoarea unei variabile existente |
-| `export NAME`           | Face din variabilă o **variabilă de mediu**: o primește fiecare comandă pornită **de acum înainte** |
-| `export NAME=value`     | Ambele deodată                                                               |
-| `NAME=value command`    | O variabilă de mediu **doar pentru** `command`; shell-ul n-o păstrează       |
-| `unset NAME`            | Șterge variabila, din shell și din mediu                                     |
-| `$NAME`              | Shell-ul îl înlocuiește cu valoarea variabilei sau cu nimic, dacă variabila nu există |
+| Sintaxă              | Ce face                                                                                                              |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `NAME=value`         | Creează o **variabilă de shell** sau schimbă valoarea unei variabile existente                                       |
+| `export NAME`        | Face din variabilă o **variabilă de mediu**: o primește fiecare comandă pornită **de acum înainte**                  |
+| `export NAME=value`  | Ambele deodată                                                                                                       |
+| `NAME=value command` | O variabilă de mediu **doar pentru** `command`; shell-ul n-o păstrează                                               |
+| `unset NAME`         | Șterge variabila, din shell și din mediu                                                                             |
+| `$NAME`              | Shell-ul îl înlocuiește cu valoarea variabilei sau cu nimic, dacă variabila nu există                                |
 | `${NAME}`            | La fel, dar cu limite clare: `"${NAME}_old"` este valoarea urmată de `_old`; `"$NAME_old"` este variabila `NAME_old` |
 
 ```shell-session
@@ -635,15 +698,15 @@ ls: nu se poate accesa '/nope': Fișier sau director inexistent
 
 Când apare promptul, shell-ul are deja multe variabile, definite la autentificare sau de fișierele lui de pornire:
 
-| Variabilă         | Valoare                                                                |
-| ----------------- | ---------------------------------------------------------------------- |
-| `HOME`            | directorul utilizatorului, `~`                                         |
-| `USER`            | numele de utilizator                                                   |
-| `SHELL`           | shell-ul utilizatorului, din `/etc/passwd`                             |
-| `PWD`, `OLDPWD`   | directorul curent și cel anterior (`cd -` merge în `OLDPWD`)           |
-| `PATH`            | directoarele cu programe, separate prin `:` (vedeți [Căutarea în `PATH`](#the-path-search)) |
-| `LANG`            | limba și codificarea caracterelor                                      |
-| `PS1`             | promptul; o **variabilă de shell**, neexportată                        |
+| Variabilă       | Valoare                                                                                     |
+| --------------- | ------------------------------------------------------------------------------------------- |
+| `HOME`          | directorul utilizatorului, `~`                                                              |
+| `USER`          | numele de utilizator                                                                        |
+| `SHELL`         | shell-ul utilizatorului, din `/etc/passwd`                                                  |
+| `PWD`, `OLDPWD` | directorul curent și cel anterior (`cd -` merge în `OLDPWD`)                                |
+| `PATH`          | directoarele cu programe, separate prin `:` (vedeți [Căutarea în `PATH`](#the-path-search)) |
+| `LANG`          | limba și codificarea caracterelor                                                           |
+| `PS1`           | promptul; o **variabilă de shell**, neexportată                                             |
 
 :::tip
 
@@ -657,11 +720,11 @@ terminalul.
 
 Shell-ul mai definește câteva valori, pe care le puteți doar citi:
 
-| Parametru | Valoare                                                                     |
-| --------- | --------------------------------------------------------------------------- |
+| Parametru | Valoare                                                                               |
+| --------- | ------------------------------------------------------------------------------------- |
 | `$?`      | **codul de ieșire** al ultimei comenzi: `0` înseamnă _succes_, orice altceva o eroare |
-| `$$`      | PID-ul shell-ului                                                           |
-| `$!`      | PID-ul job-ului trimis cel mai recent în background, cu `&` sau `bg`        |
+| `$$`      | PID-ul shell-ului                                                                     |
+| `$!`      | PID-ul job-ului trimis cel mai recent în background, cu `&` sau `bg`                  |
 
 ```shell-session
 [student@fedora ~]$ ls /nope
@@ -683,12 +746,12 @@ ls: cannot access '/nope': No such file or directory
 [student@fedora lab04]$ LANG=C sort -r "$HOME/my notes.txt" my\ list.txt *.csv > sorted.txt 2> errors.txt
 ```
 
-| Parte                 | În exemplu                                      | Ce este                                                               |
-| --------------------- | ----------------------------------------------- | --------------------------------------------------------------------- |
-| atribuiri             | `LANG=C`                                        | cuvinte `NAME=value` **de la început**: variabile doar pentru această comandă |
-| comanda               | `sort`                                          | primul cuvânt care nu este o atribuire sau o redirectare              |
-| parametrii            | `-r`, `"$HOME/my notes.txt"`, `my\ list.txt`, `*.csv` | tot restul: opțiuni, nume de fișiere, texte                     |
-| redirectări           | `> sorted.txt`, `2> errors.txt`                 | o redirectare și cuvântul de după ea; sunt pentru shell, nu pentru comandă, și pot apărea **oriunde** |
+| Parte       | În exemplu                                            | Ce este                                                                                               |
+| ----------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| atribuiri   | `LANG=C`                                              | cuvinte `NAME=value` **de la început**: variabile doar pentru această comandă                         |
+| comanda     | `sort`                                                | primul cuvânt care nu este o atribuire sau o redirectare                                              |
+| parametrii  | `-r`, `"$HOME/my notes.txt"`, `my\ list.txt`, `*.csv` | tot restul: opțiuni, nume de fișiere, texte                                                           |
+| redirectări | `> sorted.txt`, `2> errors.txt`                       | o redirectare și cuvântul de după ea; sunt pentru shell, nu pentru comandă, și pot apărea **oriunde** |
 
 Apoi, pas cu pas, shell-ul:
 
@@ -741,24 +804,24 @@ ls: cannot access '/nope': No such file or directory
 Unele caractere au o semnificație specială pentru shell: spațiul, `$`, `*`, `?`, `[`, `{`, `~`, `>`, `<`, `|`, `&`,
 `;`, `#`, `'`, `"` și `\`. **Ghilimelele** și `\` le anulează semnificația specială:
 
-| Scris ca      | Ce face                                                                         |
-| ------------- | ------------------------------------------------------------------------------- |
-| `'...'`       | **ghilimele simple**: tot ce e înăuntru este text simplu, nu se înlocuiește nimic |
-| `"..."`       | **ghilimele duble**: `$NAME` se înlocuiește în continuare, dar rezultatul rămâne **un singur** cuvânt; globurile nu se expandează |
-| `\`           | următorul caracter este text simplu: `\ ` este un spațiu care nu desparte cuvinte, iar `\$` este un `$` |
+| Scris ca | Ce face                                                                                                                           |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `'...'`  | **ghilimele simple**: tot ce e înăuntru este text simplu, nu se înlocuiește nimic                                                 |
+| `"..."`  | **ghilimele duble**: `$NAME` se înlocuiește în continuare, dar rezultatul rămâne **un singur** cuvânt; globurile nu se expandează |
+| `\`      | următorul caracter este text simplu: `\ ` este un spațiu care nu desparte cuvinte, iar `\$` este un `$`                           |
 
 Cu `NAME="Alice   Smith"` (trei spații), iată ce primește `echo`:
 
-| Tastați                        | `echo` primește                 | De ce                                                       |
-| ------------------------------ | ------------------------------- | ----------------------------------------------------------- |
-| `echo $NAME`                   | `Alice`, `Smith`                | fără ghilimele: înlocuit, apoi împărțit la spații           |
-| `echo "$NAME"`                 | `Alice   Smith`                 | ghilimele duble: înlocuit, **un singur** cuvânt, spațiile se păstrează |
-| `echo '$NAME'`                 | `$NAME`                         | ghilimele simple: nu se înlocuiește **nimic**               |
-| `echo \$NAME`                  | `$NAME`                         | `\$`: `$` este doar un caracter                             |
-| `echo my\ file.txt`            | `my file.txt`                   | `\ `: spațiul nu desparte cuvintele                         |
-| `echo "\$NAME is $NAME"`       | `$NAME is Alice   Smith`        | în `"..."`, `\$` este un `$`, iar `$NAME` se înlocuiește    |
-| `echo "it's" 'say "hi"'`       | `it's`, `say "hi"`              | fiecare fel de ghilimele îl protejează pe celălalt          |
-| `echo 'a\b'`                   | `a\b`                           | în `'...'`, `\` este doar un caracter                       |
+| Tastați                  | `echo` primește          | De ce                                                                  |
+| ------------------------ | ------------------------ | ---------------------------------------------------------------------- |
+| `echo $NAME`             | `Alice`, `Smith`         | fără ghilimele: înlocuit, apoi împărțit la spații                      |
+| `echo "$NAME"`           | `Alice   Smith`          | ghilimele duble: înlocuit, **un singur** cuvânt, spațiile se păstrează |
+| `echo '$NAME'`           | `$NAME`                  | ghilimele simple: nu se înlocuiește **nimic**                          |
+| `echo \$NAME`            | `$NAME`                  | `\$`: `$` este doar un caracter                                        |
+| `echo my\ file.txt`      | `my file.txt`            | `\ `: spațiul nu desparte cuvintele                                    |
+| `echo "\$NAME is $NAME"` | `$NAME is Alice   Smith` | în `"..."`, `\$` este un `$`, iar `$NAME` se înlocuiește               |
+| `echo "it's" 'say "hi"'` | `it's`, `say "hi"`       | fiecare fel de ghilimele îl protejează pe celălalt                     |
+| `echo 'a\b'`             | `a\b`                    | în `'...'`, `\` este doar un caracter                                  |
 
 ```shell-session
 [student@fedora ~]$ NAME="Alice   Smith"
@@ -792,16 +855,16 @@ ordine alfabetică, înainte să pornească comanda. Pentru exemple folosim aces
 docs  notes.txt  photo1.png  photo2.png  photo3.png  photoA.png  report.md  todo.txt
 ```
 
-| Glob              | Se potrivește cu                                | `echo` primește                                         |
-| ----------------- | ----------------------------------------------- | ------------------------------------------------------- |
-| `*.txt`           | `*`: oricâte caractere, sau niciunul (dar nu `/`) | `notes.txt`, `todo.txt`                               |
-| `photo?.png`      | `?`: exact un caracter                          | `photo1.png`, `photo2.png`, `photo3.png`, `photoA.png`  |
-| `photo[12].png`   | `[12]`: un caracter, `1` sau `2`                | `photo1.png`, `photo2.png`                              |
-| `photo[0-9].png`  | `[0-9]`: un caracter din interval               | `photo1.png`, `photo2.png`, `photo3.png`                |
-| `photo[!0-9].png` | `[!0-9]`: un caracter care **nu** este în interval (merge și `[^0-9]`) | `photoA.png`                     |
-| `docs/**/*.txt`   | `**`: oricâte directoare, la orice adâncime (necesită `shopt -s globstar`) | `docs/2026/exam.txt`, `docs/plan.txt` |
-| `{a,b,c}.pdf`     | `{...}`: câte un cuvânt pentru fiecare, **chiar dacă fișierul nu există** | `a.pdf`, `b.pdf`, `c.pdf`      |
-| `*.pdf`           | niciun fișier nu se potrivește                  | `*.pdf`, globul ca atare                                |
+| Glob              | Se potrivește cu                                                           | `echo` primește                                        |
+| ----------------- | -------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `*.txt`           | `*`: oricâte caractere, sau niciunul (dar nu `/`)                          | `notes.txt`, `todo.txt`                                |
+| `photo?.png`      | `?`: exact un caracter                                                     | `photo1.png`, `photo2.png`, `photo3.png`, `photoA.png` |
+| `photo[12].png`   | `[12]`: un caracter, `1` sau `2`                                           | `photo1.png`, `photo2.png`                             |
+| `photo[0-9].png`  | `[0-9]`: un caracter din interval                                          | `photo1.png`, `photo2.png`, `photo3.png`               |
+| `photo[!0-9].png` | `[!0-9]`: un caracter care **nu** este în interval (merge și `[^0-9]`)     | `photoA.png`                                           |
+| `docs/**/*.txt`   | `**`: oricâte directoare, la orice adâncime (necesită `shopt -s globstar`) | `docs/2026/exam.txt`, `docs/plan.txt`                  |
+| `{a,b,c}.pdf`     | `{...}`: câte un cuvânt pentru fiecare, **chiar dacă fișierul nu există**  | `a.pdf`, `b.pdf`, `c.pdf`                              |
+| `*.pdf`           | niciun fișier nu se potrivește                                             | `*.pdf`, globul ca atare                               |
 
 :::caution
 
@@ -828,11 +891,11 @@ rulează deloc comanda.
 
 Nu orice comandă este un program:
 
-| Tip                  | Ce este                                                            | Exemple                                          | Ajutor       |
-| -------------------- | ------------------------------------------------------------------ | ------------------------------------------------ | ------------ |
-| comandă **internă** (*built-in*) | parte din shell: rulează **în interiorul** lui, fără un proces nou | `cd`, `export`, `unset`, `exit`, `jobs`, `fg`, `bg`, `trap`, `type` | `help <name>` |
-|                      | unele sunt interne doar ca să fie mai rapide și există și ca programe | `echo`, `printf`, `kill`, `pwd`               |              |
-| comandă **externă**  | un fișier executabil de pe disc, găsit în `PATH`; shell-ul îl pornește ca **proces copil** | `ls`, `sort`, `grep`, `sleep`, `bash`  | `man <name>` |
+| Tip                              | Ce este                                                                                    | Exemple                                                             | Ajutor        |
+| -------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- | ------------- |
+| comandă **internă** (*built-in*) | parte din shell: rulează **în interiorul** lui, fără un proces nou                         | `cd`, `export`, `unset`, `exit`, `jobs`, `fg`, `bg`, `trap`, `type` | `help <name>` |
+|                                  | unele sunt interne doar ca să fie mai rapide și există și ca programe                      | `echo`, `printf`, `kill`, `pwd`                                     |               |
+| comandă **externă**              | un fișier executabil de pe disc, găsit în `PATH`; shell-ul îl pornește ca **proces copil** | `ls`, `sort`, `grep`, `sleep`, `bash`                               | `man <name>`  |
 
 `type` vă spune ce fel de comandă este:
 
@@ -911,45 +974,31 @@ director, în orice terminal nou.
 
 ## Depanare {/* #troubleshooting */}
 
-| Problemă                                                | Soluție                                                                                                        |
-| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| <kbd>Ctrl</kbd>+<kbd>C</kbd> nu oprește un program      | Programul tratează sau ignoră `SIGINT`: încercați <kbd>Ctrl</kbd>+<kbd>\\</kbd> sau <kbd>Ctrl</kbd>+<kbd>Z</kbd> urmat de `kill %1`; în ultimă instanță, `kill -KILL <PID>` din alt terminal |
-| `kill` nu încheie un proces                             | Procesul tratează `SIGTERM`: folosiți `kill -KILL <PID>`                                                       |
-| Un proces oprit nu reacționează la `kill`               | Primește semnalul abia când își continuă execuția: `kill -CONT <PID>` sau folosiți `kill -KILL <PID>`          |
-| `bash: kill: (4242) - Operation not permitted`          | Procesul aparține altui utilizator                                                                             |
-| `bash: kill: %1: no such job` sau `fg: current: no such job` | Job-ul aparține altui terminal (fiecare shell are job-urile lui) sau s-a încheiat deja; folosiți PID-ul   |
-| `[1]+  Stopped` imediat după `command &`                | Job-ul încearcă să citească tastatura: aduceți-l în foreground cu `fg` sau redirectați-i intrarea             |
-| `There are stopped jobs.` când închid shell-ul          | Continuați-le sau încheiați-le (`fg`, `kill %N`); un al doilea `exit` le încheie                              |
-| Un job scrie peste comenzile pe care le tastez          | Redirectați-i ieșirea într-un fișier sau în `/dev/null`                                                        |
-| `bash: NAME: command not found` după `NAME = value`     | Fără spații în jurul lui `=`                                                                                   |
-| Un proces copil nu vede o variabilă                     | Este o variabilă de shell: exportați-o cu `export`                                                             |
-| `bash: <command>: command not found`                    | Verificați numele, apoi `echo $PATH`: directorul programului nu este în `PATH` sau `PATH` a fost înlocuit; deschideți un terminal nou |
-| Un fișier din directorul curent dă `command not found`  | Shell-ul nu caută în directorul curent: rulați-l ca `./name`                                                   |
-| `cannot access '*.pdf'`                                 | Niciun fișier nu se potrivește cu globul, așa că comanda l-a primit ca atare                                  |
-| Un nume cu spațiu devine două fișiere                   | Puneți-l între ghilimele duble, sau variabila care îl conține                                                  |
-| Shell-ul afișează `>` și așteaptă                       | Ați lăsat ghilimelele deschise: închideți-le sau apăsați <kbd>Ctrl</kbd>+<kbd>C</kbd> și tastați din nou linia        |
+| Problemă                                                                   | Soluție                                                                                                                                                                                      |
+| -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <kbd>Ctrl</kbd>+<kbd>C</kbd> nu oprește un program                         | Programul tratează sau ignoră `SIGINT`: încercați <kbd>Ctrl</kbd>+<kbd>\\</kbd> sau <kbd>Ctrl</kbd>+<kbd>Z</kbd> urmat de `kill %1`; în ultimă instanță, `kill -KILL <PID>` din alt terminal |
+| `kill` nu încheie un proces                                                | Procesul tratează `SIGTERM`: folosiți `kill -KILL <PID>`                                                                                                                                     |
+| Un proces oprit nu reacționează la `kill`                                  | Primește semnalul abia când își continuă execuția: `kill -CONT <PID>` sau folosiți `kill -KILL <PID>`                                                                                        |
+| `bash: kill: (4242) - Operation not permitted`                             | Procesul aparține altui utilizator                                                                                                                                                           |
+| `bash: kill: %1: no such job` sau `fg: current: no such job`               | Job-ul aparține altui terminal (fiecare shell are job-urile lui) sau s-a încheiat deja; folosiți PID-ul                                                                                      |
+| `[1]+  Stopped` imediat după `command &`                                   | Job-ul încearcă să citească tastatura: aduceți-l în foreground cu `fg` sau redirectați-i intrarea                                                                                            |
+| `There are stopped jobs.` când închid shell-ul                             | Continuați-le sau încheiați-le (`fg`, `kill %N`); un al doilea `exit` le încheie                                                                                                             |
+| Un job scrie peste comenzile pe care le tastez                             | Redirectați-i ieșirea într-un fișier sau în `/dev/null`                                                                                                                                      |
+| `renice: failed to set priority for <PID> (process ID): Permission denied` | Doar `root` poate micșora niceness-ul sau schimba procesele altor utilizatori                                                                                                                |
+| `nice` pare să nu schimbe nimic                                            | Procesele nu concurează: sunt procesoare libere sau rulează în terminale diferite. Porniți-le din același terminal, cu `taskset -c 0`                                                        |
+| `bash: NAME: command not found` după `NAME = value`                        | Fără spații în jurul lui `=`                                                                                                                                                                 |
+| Un proces copil nu vede o variabilă                                        | Este o variabilă de shell: exportați-o cu `export`                                                                                                                                           |
+| `bash: <command>: command not found`                                       | Verificați numele, apoi `echo $PATH`: directorul programului nu este în `PATH` sau `PATH` a fost înlocuit; deschideți un terminal nou                                                        |
+| Un fișier din directorul curent dă `command not found`                     | Shell-ul nu caută în directorul curent: rulați-l ca `./name`                                                                                                                                 |
+| `cannot access '*.pdf'`                                                    | Niciun fișier nu se potrivește cu globul, așa că comanda l-a primit ca atare                                                                                                                 |
+| Un nume cu spațiu devine două fișiere                                      | Puneți-l între ghilimele duble, sau variabila care îl conține                                                                                                                                |
+| Shell-ul afișează `>` și așteaptă                                          | Ați lăsat ghilimelele deschise: închideți-le sau apăsați <kbd>Ctrl</kbd>+<kbd>C</kbd> și tastați din nou linia                                                                               |
 
 ## Exerciții {/* #exercises */}
 
-Exercițiile devin tot mai grele pe parcurs:
-
-- 🧪 [Primii pași](#first-steps) (exercițiile 1 - 23) trece o dată prin **tot** ce conține laboratorul, cu exerciții ușoare;
-- 🏠 [Mai departe](#going-further) (exercițiile 24 - 51) are mai multe exerciții de făcut acasă, tot mai grele;
-- 📝 [Provocări](#challenges) (exercițiile 52 - 62) le conține pe cele mai grele.
-
-Exercițiul 1 creează fișierele și directoarele de la care pornesc toate celelalte exerciții. Rulați comenzile în
-`~/lab04`, dacă exercițiul nu spune altfel. Dacă modificați sau ștergeți unul dintre fișierele din exercițiul 1,
-rulați din nou comenzile lui ca să-l recăpătați.
-
-Unele exerciții vă cer lucruri pe care laboratorul nu vi le arată, de exemplu o opțiune care nu apare în tabelele de
-mai sus. Găsiți-o în **pagina de manual** a comenzii (`man <command>`), cum am explicat în
-[Căutarea într-o pagină de manual](/docs/labs/02#searching-in-a-manual-page) din laboratorul 02. `jobs`, `fg`, `bg`,
-`trap`, `export` și celelalte comenzi interne nu au o pagină de manual proprie: folosiți `help <command>`, de exemplu
-`help trap`, sau căutați în `man bash`.
-
-Țineți **două terminale unul lângă altul** în Sway: primul pentru a rula comenzile, iar al doilea pentru a rula
-comenzile pe care le inspectați sau pentru a verifica rezultatele. Multe exerciții folosesc PID-ul unui proces: pe
-calculatorul vostru este altul, deci folosiți-l pe cel afișat de `pgrep`, `ps` sau `$!`.
+- 🧪 [Primii pași](#first-steps) (exercițiile 1 - 15): câte o idee, în ordinea laboratorului, de făcut în laborator;
+- 🏠 [Mai departe](#going-further) (exercițiile 16 - 41): exerciții mai lungi, de făcut acasă;
+- 📝 [Provocări](#challenges) (exercițiile 42 - 49): cele mai grele, ca cele de la examen.
 
 :::danger
 
@@ -960,616 +1009,1081 @@ proceselor voastre și verificați de două ori PID-ul înainte de `kill -KILL`.
 
 ### 🧪 Primii pași {/* #first-steps */}
 
-1. **Arborele de exerciții**:
-   1. rulați comenzile de mai jos ca să creați fișierele folosite în exerciții (copiați-le din browser cu
-      <kbd>Ctrl</kbd>+<kbd>C</kbd> și lipiți-le în terminal cu <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>):
+Faceți aceste exerciții în ordine, în timpul laboratorului. Fiecare începe cu ce vrea să obțineți și încearcă **o
+singură** idee din laborator: citiți secțiunea legată sub obiectivul lui dacă vă blocați. Rulați comenzile în
+`~/lab04`, dacă exercițiul nu spune altfel, și țineți **două terminale** unul lângă altul în Sway: multe exerciții
+urmăresc dintr-un terminal un proces din celălalt. PID-urile de pe calculatorul vostru sunt altele: folosiți-le pe cele
+afișate de `pgrep`, `ps` sau `$!`.
 
-      ```bash
-      mkdir -p ~/lab04/bin ~/lab04/glob/docs/2026
-      cd ~/lab04
-      printf 'pear\nfig\n' > 'my notes.txt'
-      printf 'cherry\nBanana\napple\n' > 'my list.txt'
-      printf 'banana,3\napple,5\n' > a.csv
-      printf 'cherry,1\nkiwi,7\n' > b.csv
-      printf '#!/bin/bash\necho Hello!\n' > bin/hello
-      chmod +x bin/hello
-      cat > stubborn.sh << 'EOF'
-      #!/bin/bash
+1. **Arborele de exerciții**: Creați fișierele pe care le folosesc celelalte exerciții, în `~/lab04`.
+    <small>→ [Navigare](/docs/labs/02#navigation)</small>
 
-      # the signal handler
-      function no_interruptions_please () {
-          echo "No interruptions please"
-      }
+    1. rulați comenzile de mai jos (copiați-le din browser cu <kbd>Ctrl</kbd>+<kbd>C</kbd> și lipiți-le în terminal cu
+       <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>):
 
-      # register the signal handler
-      trap no_interruptions_please SIGINT
+       ```bash
+       mkdir -p ~/lab04/bin ~/lab04/glob/docs/2026
+       cd ~/lab04
+       printf 'pear\nfig\n' > 'my notes.txt'
+       printf 'cherry\nBanana\napple\n' > 'my list.txt'
+       printf 'banana,3\napple,5\n' > a.csv
+       printf 'cherry,1\nkiwi,7\n' > b.csv
+       printf '#!/bin/bash\necho Hello!\n' > bin/hello
+       chmod +x bin/hello
+       cat > stubborn.sh << 'EOF'
+       #!/bin/bash
 
-      while true; do
-          echo "working"
-          sleep 1
-      done
-      EOF
-      cd ~/lab04/glob
-      touch notes.txt todo.txt report.md photo1.png photo2.png photo3.png photoA.png docs/plan.txt docs/2026/exam.txt
-      cd ~/lab04
-      ```
+       # the signal handler
+       function no_interruptions_please () {
+           echo "No interruptions please"
+       }
 
-   2. rulați `tree` în `~/lab04`;
-   3. afișați `stubborn.sh` cu `cat`.
+       # register the signal handler
+       trap no_interruptions_please SIGINT
 
-   **Verificare:** vedeți `bin/hello`, cele două fișiere `.csv`, `my list.txt`, `my notes.txt`, `stubborn.sh` și
-   directorul `glob` cu 9 fișiere; `stubborn.sh` este scriptul din [Tratarea unui semnal](#handling-a-signal-trap).
-   `chmod +x` face din `hello` un program care poate fi rulat (veți afla mai multe în laboratorul despre permisiuni). <small>→ [Navigare](/docs/labs/02#navigation)</small>
+       while true; do
+           echo "working"
+           sleep 1
+       done
+       EOF
+       cd ~/lab04/glob
+       touch notes.txt todo.txt report.md photo1.png photo2.png photo3.png photoA.png docs/plan.txt docs/2026/exam.txt
+       cd ~/lab04
+       ```
+
+    2. afișați arborele lui `~/lab04`.
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    2. `bin/hello`, `a.csv`, `b.csv`, `my list.txt`, `my notes.txt`, `stubborn.sh` și `glob` cu 9 fișiere (7 în
+       `glob`, `docs/plan.txt` și `docs/2026/exam.txt`).
+
+    **De ce:** `stubborn.sh` este scriptul din [Tratarea unui semnal](#handling-a-signal-trap); `chmod +x` face din
+    `hello` un program care poate fi rulat (laboratorul despre permisiuni explică asta).
+
+    </details>
 
 **Terminale**
 
-2. **Ce terminal**:
-   1. afișați terminalul shell-ului, în ambele terminale;
-   2. listați pseudoterminalele din `/dev/pts`;
-   3. deschideți un al treilea terminal și listați-le din nou, apoi închideți-l.
+2. **Ce terminal**: Găsiți pseudoterminalul fiecărui shell și folosiți-l ca să scrieți într-o altă fereastră.
+    <small>→ [Emulatoare de terminal](#terminal-emulators)</small>
 
-   **Verificare:** fiecare shell are propriul `/dev/pts/<n>`; al treilea terminal adaugă încă un număr în listă, iar
-   numărul lui dispare după ce îl închideți. <small>→ [Emulatoare de terminal](#terminal-emulators)</small>
+    1. afișați terminalul shell-ului, în ambele terminale;
+    2. listați pseudoterminalele; deschideți un al treilea terminal, listați-le din nou, apoi închideți-l;
+    3. din primul terminal, scrieți `hello from the first terminal` în al doilea.
 
-3. **Scrieți în alt terminal**:
-   1. aflați terminalul celui de-al doilea shell, cu `tty`;
-   2. din primul terminal, scrieți `hello from the first terminal` în al doilea, cu `echo` și o redirectare.
+    <details className="reveal">
+    <summary>Indiciu</summary>
 
-   **Verificare:** textul apare în al doilea terminal, fără să fi tastat nimic acolo. <small>→ [Emulatoare de terminal](#terminal-emulators)</small>
+    `man tty`; sfatul de la finalul secțiunii [Emulatoare de terminal](#terminal-emulators).
 
-4. **Un terminal virtual**:
-   1. într-un terminal din Sway, aflați cu `loginctl` în ce terminal virtual rulează Sway;
-   2. comutați pe al treilea terminal virtual cu <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F3</kbd> (<kbd>Host</kbd>+<kbd>F3</kbd>
-      în VirtualBox);
-   3. autentificați-vă ca `student`, afișați numele terminalului și listați-i procesele cu `ps`;
-   4. ieșiți din sesiune cu `exit`;
-   5. reveniți în Sway, folosind numărul afișat de `loginctl`.
+    </details>
 
-   **Verificare:** `VTNr` este `1` sau `2`; `tty` afișează `/dev/tty3`, iar `ps` arată un `bash` pe `tty3`; după
-   `exit`, terminalul cere din nou autentificarea; înapoi în Sway, ferestrele sunt exact cum le-ați lăsat. <small>→ [Terminale virtuale](#virtual-terminals)</small>
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    1. Fiecare shell are propriul `/dev/pts/<N>`, de exemplu `/dev/pts/0` și `/dev/pts/1`.
+    2. `ls /dev/pts` arată încă un număr cât timp al treilea terminal este deschis.
+    3. `echo hello from the first terminal > /dev/pts/1`: textul apare în al doilea terminal, fără să fi tastat nimic
+       acolo.
+
+    </details>
+
+3. **Un terminal virtual**: Autentificați-vă într-un terminal în mod text și reveniți în Sway cu ferestrele cum le-ați
+    lăsat.
+    <small>→ [Terminale virtuale](#virtual-terminals)</small>
+
+    1. într-un terminal din Sway, aflați în ce terminal virtual rulează Sway;
+    2. comutați pe al treilea terminal virtual, autentificați-vă ca `student`, afișați numele terminalului și listați-i
+       procesele;
+    3. ieșiți din sesiune și reveniți în Sway.
+
+    <details className="reveal">
+    <summary>Indiciu</summary>
+
+    Tabelul cu taste din [Terminale virtuale](#virtual-terminals); în VirtualBox, <kbd>Host</kbd>+<kbd>F3</kbd>.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    1. `VTNr=1` sau `VTNr=2`.
+    2. `tty` afișează `/dev/tty3`, iar `ps` arată un `bash` pe `tty3`.
+    3. După `exit`, terminalul cere din nou autentificarea; în Sway, ferestrele sunt exact cum le-ați lăsat.
+
+    </details>
 
 **Semnale**
 
-5. **Lista semnalelor**:
-   1. listați toate semnalele cu `kill`;
-   2. afișați cu `kill -l` numele semnalului `9` și numărul lui `SIGCONT`.
+4. **Stop și continuare**: Puneți pe pauză un `sleep` dintr-un alt terminal, apoi lăsați-l să continue.
+    <small>→ [Semnale](#signals) · [Trimiterea unui semnal](#sending-a-signal-kill)</small>
 
-   **Verificare:** semnalul `9` este `KILL`, iar `CONT` este `18`. <small>→ [Trimiterea unui semnal](#sending-a-signal-kill)</small>
+    1. afișați numele semnalului `9` și numărul lui `SIGCONT`;
+    2. rulați `sleep 1000` în al doilea terminal; în primul terminal, aflați-i PID-ul și opriți-l cu un semnal;
+    3. afișați-i starea cu `ps -o pid,stat,cmd -p <PID>` și uitați-vă la al doilea terminal;
+    4. faceți-l să continue, afișați-i din nou starea și rulați `jobs` în al doilea terminal;
+    5. încheiați-l cu `kill %1`, în al doilea terminal.
 
-6. **Stop și continuare**:
-   1. în al doilea terminal, rulați `sleep 1000`;
-   2. în primul terminal, aflați-i PID-ul și opriți-l cu un semnal;
-   3. afișați-i starea cu `ps -o pid,stat,cmd -p <PID>` și uitați-vă la al doilea terminal;
-   4. faceți-l să continue, afișați-i din nou starea și rulați `jobs` în al doilea terminal;
-   5. încheiați-l cu `kill %1` în al doilea terminal.
+    <details className="reveal">
+    <summary>Indiciu</summary>
 
-   **Verificare:** starea este `T` după `SIGSTOP` și `S` după `SIGCONT`, fără `+`. Imediat ce `sleep` s-a oprit, al
-   doilea shell a afișat `[1]+  Stopped (signal)`, a preluat înapoi terminalul și a afișat promptul, așa că după
-   `SIGCONT`, `jobs` arată `sleep` ca `Running` în background. <small>→ [Trimiterea unui semnal](#sending-a-signal-kill)</small>
+    Tabelul din [Trimiterea unui semnal](#sending-a-signal-kill); `man pgrep`.
 
-7. **Taste și semnale**:
-   1. rulați `sleep 100` și încheiați-l cu <kbd>Ctrl</kbd>+<kbd>C</kbd>;
-   2. rulați-l din nou și încheiați-l cu <kbd>Ctrl</kbd>+<kbd>\\</kbd>;
-   3. rulați-l din nou și opriți-l cu <kbd>Ctrl</kbd>+<kbd>Z</kbd>;
-   4. listați job-urile.
+    </details>
 
-   **Verificare:** terminalul afișează `^C` după <kbd>Ctrl</kbd>+<kbd>C</kbd>, `Quit (core dumped)` după
-   <kbd>Ctrl</kbd>+<kbd>\\</kbd> (doar `Quit` dacă fișierele core dump sunt dezactivate) și `Stopped` după
-   <kbd>Ctrl</kbd>+<kbd>Z</kbd>; `sleep` apare încă în lista de job-uri. Încheiați-l cu `kill %1`. <small>→ [Taste care trimit semnale](#keys-that-send-signals)</small>
+    <details className="reveal">
+    <summary>Verificare</summary>
 
-8. **Un script încăpățânat**:
-   1. rulați `bash stubborn.sh`;
-   2. apăsați de câteva ori <kbd>Ctrl</kbd>+<kbd>C</kbd>;
-   3. opriți-l cu <kbd>Ctrl</kbd>+<kbd>\\</kbd>.
+    1. `kill -l 9` afișează `KILL`, `kill -l CONT` afișează `18`.
+    2. `kill -STOP <PID>`: al doilea shell afișează `[1]+  Stopped (signal)` și își arată promptul.
+    3. `T`, fără `+`.
+    4. `S`, fără `+`; `jobs` arată `sleep 1000` ca `Running`.
+    5. Al doilea shell afișează `[1]+  Terminated`.
 
-   **Verificare:** <kbd>Ctrl</kbd>+<kbd>C</kbd> afișează `No interruptions please`, iar scriptul lucrează mai departe;
-   <kbd>Ctrl</kbd>+<kbd>\\</kbd> îl încheie. <small>→ [Tratarea unui semnal](#handling-a-signal-trap)</small>
+    **De ce:** imediat ce `sleep` s-a oprit, shell-ul lui a luat înapoi terminalul, așa că `sleep` a devenit un job în
+    background.
+
+    </details>
+
+5. **Taste și un script încăpățânat**: Folosiți tastele care trimit semnale și vedeți un script care tratează unul
+    dintre ele.
+    <small>→ [Taste care trimit semnale](#keys-that-send-signals) · [Tratarea unui semnal](#handling-a-signal-trap)</small>
+
+    1. rulați `sleep 100` și încheiați-l cu <kbd>Ctrl</kbd>+<kbd>C</kbd>; rulați-l din nou și încheiați-l cu
+       <kbd>Ctrl</kbd>+<kbd>\\</kbd>;
+    2. rulați-l din nou, opriți-l cu <kbd>Ctrl</kbd>+<kbd>Z</kbd>, listați job-urile și încheiați-l cu `kill %1`;
+    3. rulați `bash stubborn.sh`, apăsați de câteva ori <kbd>Ctrl</kbd>+<kbd>C</kbd>, apoi încheiați-l cu
+       <kbd>Ctrl</kbd>+<kbd>\\</kbd>.
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    1. `^C`, apoi `Quit (core dumped)` (doar `Quit` dacă fișierele core dump sunt dezactivate).
+    2. `[1]+  Stopped`; `jobs` arată încă `sleep 100`.
+    3. Fiecare <kbd>Ctrl</kbd>+<kbd>C</kbd> afișează `No interruptions please`, iar scriptul lucrează mai departe;
+       <kbd>Ctrl</kbd>+<kbd>\\</kbd> îl încheie.
+
+    **De ce:** scriptul are o rutină de tratare doar pentru `SIGINT`; `SIGQUIT` are în continuare acțiunea implicită.
+
+    </details>
 
 **Foreground și background**
 
-9. **Două job-uri**:
-   1. porniți `sleep 300` și `sleep 400` în background;
-   2. listați job-urile, apoi job-urile împreună cu PID-urile lor;
-   3. afișați cu `$!` PID-ul ultimului job;
-   4. încheiați primul job folosind ID-ul lui de job;
-   5. încheiați și al doilea job și listați din nou job-urile.
+6. **Job-uri**: Rulați trei comenzi în același timp și aflați pe care o aduce înapoi `fg`.
+    <small>→ [Pornirea unui job](#starting-a-job-)</small>
 
-   **Verificare:** `jobs` arată `[1]` și `[2]`, cu `+` la `[2]`; `$!` este PID-ul lui `sleep 400`; după următoarea
-   comandă, shell-ul afișează `[1]-  Terminated`; la final, `jobs` nu afișează nimic. <small>→ [Pornirea unui job](#starting-a-job-)</small>
-
-10. **În background și înapoi**:
-    1. rulați `sleep 200 > /dev/null` în foreground;
-    2. opriți-l de la tastatură;
-    3. faceți-l să continue în background și verificați cu `jobs` că rulează;
-    4. aduceți-l înapoi în foreground și încheiați-l de la tastatură.
-
-    **Verificare:** `jobs` arată `Stopped`, apoi `Running`; după `fg`, promptul nu apare până nu apăsați
-    <kbd>Ctrl</kbd>+<kbd>C</kbd>. <small>→ [Oprire și continuare](#stopping-and-continuing-fg-and-bg)</small>
-
-11. **Job-ul curent**:
     1. porniți `sleep 300`, `sleep 400` și `sleep 500` în background;
-    2. listați job-urile și găsiți-l pe cel curent;
+    2. listați job-urile, cu și fără PID-urile lor, și afișați PID-ul ultimului job;
     3. rulați `fg` **fără** ID de job și încheiați job-ul cu <kbd>Ctrl</kbd>+<kbd>C</kbd>;
-    4. listați din nou job-urile și încheiați-le pe celelalte cu `kill`.
+    4. încheiați cele două job-uri rămase, cu ID-urile lor de job, și listați din nou job-urile.
 
-    **Verificare:** job-ul curent (`+`) este `sleep 500`, ultimul pornit, iar `fg` l-a adus în foreground; după ce s-a
-    încheiat, `sleep 400` a devenit job-ul curent. <small>→ [Pornirea unui job](#starting-a-job-)</small>
+    <details className="reveal">
+    <summary>Indiciu</summary>
+
+    Tabelul din [Pornirea unui job](#starting-a-job-); [Parametri speciali](#special-parameters---and-).
+
+    </details>
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    2. `[1]`, `[2]` și `[3]`, cu `+` la `[3]`; `jobs -l` adaugă PID-urile; `$!` este PID-ul lui `sleep 500`.
+    3. `fg` a adus în foreground `sleep 500`, job-ul curent; după ce s-a încheiat, `sleep 400` a primit `+`.
+    4. `kill %1` și `kill %2`; la final, `jobs` nu afișează nimic.
+
+    </details>
+
+7. **În background și înapoi**: Mutați în background o comandă pornită în foreground și apoi înapoi.
+    <small>→ [Oprire și continuare](#stopping-and-continuing-fg-and-bg)</small>
+
+    1. rulați `sleep 200 > /dev/null` și opriți-l de la tastatură;
+    2. faceți-l să continue în background și verificați cu `jobs` că rulează;
+    3. aduceți-l înapoi în foreground și încheiați-l de la tastatură.
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    1. `[1]+  Stopped`.
+    2. `bg` afișează `[1]+ sleep 200 > /dev/null &`, iar `jobs` arată `Running`.
+    3. După `fg`, promptul nu apare până nu apăsați <kbd>Ctrl</kbd>+<kbd>C</kbd>.
+
+    </details>
 
 **Sesiuni**
 
-12. **Sesiune și grupuri**:
+8. **Sesiune și grupuri**: Vedeți cum grupează kernelul procesele terminalului vostru.
+    <small>→ [Sesiuni și grupuri de procese](#sessions-and-process-groups)</small>
+
     1. afișați PID-ul shell-ului;
     2. porniți `sleep 100 | cat` în background;
     3. listați procesele terminalului cu coloanele `pid`, `ppid`, `pgid`, `sid`, `tty`, `stat` și `comm`.
 
-    **Verificare:** toate procesele au ca `SID` PID-ul shell-ului; `sleep` și `cat` au același `PGID`, PID-ul lui
-    `sleep`; `bash` are `s`, iar `ps` are `+` în `STAT`. <small>→ [Sesiuni și grupuri de procese](#sessions-and-process-groups)</small>
+    <details className="reveal">
+    <summary>Verificare</summary>
 
-13. **Închideți terminalul**:
+    3. Toate procesele au ca `SID` PID-ul shell-ului; `sleep` și `cat` au același `PGID`, PID-ul lui `sleep`; `bash`
+       are `s`, iar `ps` are `+` în `STAT`.
+
+    </details>
+
+9. **Închideți terminalul**: Lăsați să ruleze unul dintre două job-uri după ce i se închide terminalul.
+    <small>→ [Închiderea terminalului](#closing-the-terminal-sighup-and-nohup)</small>
+
     1. deschideți un terminal nou și porniți în el `sleep 1000 &` și `nohup sleep 2000 > /dev/null &`;
     2. închideți fereastra acestui terminal;
-    3. într-un alt terminal, căutați cele două procese `sleep`;
-    4. încheiați `sleep 2000` cu `kill`.
+    3. într-un alt terminal, căutați cele două procese `sleep`, cu părintele și terminalul lor;
+    4. încheiați `sleep 2000`.
 
-    **Verificare:** doar `sleep 2000` mai rulează, fără terminal (`?`). Părintele lui s-a încheiat, așa că a fost
-    adoptat: noul părinte este procesul cu PID-ul `1` sau un proces care adoptă orfanii, cum este `systemd --user`
-    (vedeți care cu `ps -o pid,comm -p <PPID>`). <small>→ [Închiderea terminalului](#closing-the-terminal-sighup-and-nohup)</small>
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    3. Doar `sleep 2000` mai rulează, fără terminal (`?`); părintele lui este procesul cu PID-ul `1` sau un proces care
+       adoptă orfanii, cum este `systemd --user` (vedeți care cu `ps -o pid,comm -p <PPID>`).
+
+    **De ce:** terminalul închis i-a trimis `SIGHUP` shell-ului, iar shell-ul job-urilor lui; `nohup` l-a făcut pe
+    `sleep 2000` să-l ignore.
+
+    </details>
+
+**Prioritate**
+
+10. **Fiți nice**: Rulați două programe care își dispută un procesor și dați-i unuia dintre ele o prioritate mai mică.
+    <small>→ [Prioritatea proceselor](#process-priority-nice-and-renice)</small>
+
+    1. afișați niceness-ul shell-ului;
+    2. porniți de două ori `yes > /dev/null` în background, ambele pe primul procesor (`taskset -c 0`), al doilea cu
+       niceness-ul `10`;
+    3. după câteva secunde, afișați PID-ul, niceness-ul, partea din procesor, starea și numele ambelor procese;
+    4. dați-i celui de-al doilea niceness-ul `15`, apoi încercați să-l readuceți la `10`;
+    5. încheiați ambele job-uri.
+
+    <details className="reveal">
+    <summary>Indiciu</summary>
+
+    Tabelul din [Prioritatea proceselor](#process-priority-nice-and-renice); `man nice`, `man renice`.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    1. `0`.
+    3. Primul `yes` are cam `90` `%CPU`; cel nice cam `10` și un `N` în `STAT`.
+    4. `old priority 10, new priority 15`, apoi `Permission denied`.
+    5. `kill %1 %2`.
+
+    **De ce:** un utilizator își poate doar face procesele mai nice; doar `root` poate micșora niceness-ul.
+
+    </details>
 
 **Variabile**
 
-14. **Citiți variabile**:
-    1. afișați `HOME`, `USER` și `SHELL` cu `printenv`;
-    2. afișați propoziția `I am student and I live in /home/student` cu `echo` și variabilele `USER` și `HOME`;
-    3. numărați variabilele de mediu.
+11. **Shell sau mediu**: Aflați ce variabile ajung la un proces copil.
+    <small>→ [Variabile de shell și `export`](#shell-variables-and-export) · [O variabilă pentru o singură comandă](#a-variable-for-one-command)</small>
 
-    **Verificare:** propoziția conține utilizatorul și directorul vostru; există câteva zeci de variabile. <small>→ [Variabile de mediu](#environment-variables)</small>
-
-15. **Variabilă de shell sau variabilă de mediu**:
     1. dați variabilei de shell `COLOR` valoarea `blue` și afișați-o;
     2. verificați cu `printenv COLOR` și cu `bash -c 'echo "$COLOR"'` dacă este în mediu;
-    3. exportați-o și verificați din nou;
-    4. ștergeți-o și afișați-o din nou.
+    3. exportați-o și verificați din nou; apoi ștergeți-o și afișați-o din nou;
+    4. afișați ora din Tokyo, definind `TZ` doar pentru `date +%H:%M`, apoi afișați `TZ`.
 
-    **Verificare:** înainte de `export`, `printenv` nu afișează nimic, iar copilul afișează o linie goală; după
-    `export`, ambele afișează `blue`; după `unset`, `echo` afișează o linie goală. <small>→ [Variabile de shell și `export`](#shell-variables-and-export)</small>
+    <details className="reveal">
+    <summary>Verificare</summary>
 
-16. **Doar pentru o comandă**:
-    1. afișați ora cu `date +%H:%M`;
-    2. afișați ora din Tokyo și din New York (`America/New_York`), definind `TZ` doar pentru `date`;
-    3. afișați `TZ`.
+    1. `blue`.
+    2. `printenv` nu afișează nimic, iar copilul afișează o linie goală.
+    3. După `export`, ambele afișează `blue`; după `unset`, `echo "$COLOR"` afișează o linie goală.
+    4. `TZ=Asia/Tokyo date +%H:%M` afișează o oră cu 7 ore după ora Bucureștiului, iarna; `echo "[$TZ]"` afișează
+       `[]`.
 
-    **Verificare:** cele trei ore sunt diferite, iar `TZ` este gol în shell. <small>→ [O variabilă pentru o singură comandă](#a-variable-for-one-command)</small>
+    </details>
 
-17. **Coduri de ieșire**:
-    1. rulați `ls ~/lab04` și afișați-i codul de ieșire;
-    2. rulați `ls /nope` și afișați-i codul de ieșire;
-    3. rulați `grep apple a.csv` și `grep pear a.csv` și afișați codul de ieșire după fiecare;
-    4. rulați de două ori la rând `echo $?`.
+12. **Coduri de ieșire**: Aflați cum îi spune o comandă shell-ului dacă a reușit.
+    <small>→ [Parametri speciali](#special-parameters---and-)</small>
 
-    **Verificare:** `ls` are codul de ieșire `0`, apoi `2`; `grep` are `0` când găsește textul și `1` când nu îl
-    găsește; al doilea `echo $?` afișează întotdeauna `0`. <small>→ [Parametri speciali](#special-parameters---and-)</small>
+    1. rulați `ls ~/lab04`, apoi `ls /nope` și afișați codul de ieșire după fiecare;
+    2. rulați `grep apple a.csv` și `grep pear a.csv` și afișați codul de ieșire după fiecare;
+    3. rulați de două ori la rând `echo $?`.
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    1. `0`, apoi `2`.
+    2. `0` când `grep` găsește textul, `1` când nu îl găsește.
+    3. Al doilea `echo $?` afișează întotdeauna `0`.
+
+    </details>
 
 **Linia de comandă**
 
-18. **Cuvintele unei comenzi**: Folosiți `printf '[%s]\n'` ca să vedeți ce cuvinte îi dă shell-ul unei comenzi:
-    1. `printf '[%s]\n' one two   three`;
-    2. `printf '[%s]\n' "one two   three"`;
-    3. `printf '[%s]\n' ~ "~" '$HOME' "$HOME"`.
+13. **Cuvinte și ghilimele**: Vedeți ce cuvinte îi dă shell-ul unei comenzi și protejați un `$` de shell.
+    <small>→ [Linia de comandă](#the-command-line) · [Ghilimele și caracterul `\`](#quoting-and-escaping)</small>
 
-    **Verificare:** prima linie dă 3 cuvinte, a doua doar unul, cu spațiile păstrate; `~` și `"$HOME"` devin
-    `/home/student`, iar `"~"` și `'$HOME'` rămân neschimbate. <small>→ [Linia de comandă](#the-command-line) · [Ghilimele și caracterul `\`](#quoting-and-escaping)</small>
+    1. rulați `printf '[%s]\n' one two   three`, apoi la fel, cu cele trei cuvinte între ghilimele duble;
+    2. rulați `printf '[%s]\n' ~ "~" '$HOME' "$HOME"`;
+    3. definiți `NAME="Alice   Smith"` și afișați textul `$NAME is Alice   Smith` cu un singur `echo` și **o singură**
+       pereche de ghilimele duble;
+    4. afișați `The price is $5`, întâi doar cu ghilimele duble, apoi într-un fel care merge.
 
-19. **Ghilimele și variabile**:
-    1. definiți `NAME="Alice   Smith"`;
-    2. afișați-o cu `echo`: fără ghilimele, între ghilimele duble și între ghilimele simple;
-    3. afișați textul `$NAME is Alice   Smith` cu un singur `echo` și **o singură** pereche de ghilimele duble.
+    <details className="reveal">
+    <summary>Indiciu</summary>
 
-    **Verificare:** fără ghilimele, cele trei spații devin unul; între ghilimele duble se păstrează; între ghilimele
-    simple, `echo` afișează `$NAME`; ultimul `echo` afișează `$NAME is Alice   Smith`, cu cele trei spații. <small>→ [Ghilimele și caracterul `\`](#quoting-and-escaping)</small>
+    Tabelul din [Ghilimele și caracterul `\`](#quoting-and-escaping).
 
-20. **Semnul dolarului**: Afișați textul `The price is $5` cu `echo`:
-    1. întâi doar cu ghilimele duble și observați ce nu merge;
-    2. cu ghilimele simple;
-    3. cu un `\` și fără ghilimele;
-    4. cu ghilimele duble și un `\`.
+    </details>
 
-    **Verificare:** pasul 1 afișează `The price is`: shell-ul a înlocuit `$5` cu nimic. `$5` este al cincilea
-    **parametru pozițional**, un parametru primit de un script, și este gol în shell-ul vostru. Ghilimelele simple și
-    `\` anulează semnificația lui `$`, așa că pașii 2, 3 și 4 afișează `The price is $5`. <small>→ [Ghilimele și caracterul `\`](#quoting-and-escaping)</small>
+    <details className="reveal">
+    <summary>Verificare</summary>
 
-21. **Globuri**: Mergeți în `~/lab04/glob` și afișați cu `echo`:
-    1. toate fișierele `.png`;
-    2. pozele cu o singură cifră după `photo`;
-    3. pozele al căror nume **nu** are o cifră după `photo`;
-    4. toate fișierele al căror nume are exact 8 caractere (numărați și extensia);
-    5. toate fișierele `.pdf`;
-    6. numele `photo7.png` și `photo8.png`, cu `{...}`.
+    1. 3 cuvinte, apoi un singur cuvânt, cu spațiile păstrate.
+    2. `[/home/student]`, `[~]`, `[$HOME]`, `[/home/student]`.
+    3. `echo "\$NAME is $NAME"`.
+    4. `The price is`, apoi `The price is $5` cu `'...'`, cu `\$` sau cu `"... \$5"`.
 
-    **Verificare:** `photoA.png` apare în prima și în a treia listă, nu și în a doua; a patra listă este `todo.txt`;
-    al cincilea `echo` afișează `*.pdf`, pentru că niciun fișier nu se potrivește; ultimul afișează ambele nume, chiar
-    dacă fișierele nu există. <small>→ [Globbing](#globbing)</small>
+    **De ce:** `$5` este al cincilea **parametru pozițional**, un parametru primit de un script; este gol în shell-ul
+    vostru.
 
-22. **Internă sau externă**:
-    1. aflați cu `type` ce sunt `cd`, `ls`, `sort`, `type` și `sleep`;
-    2. afișați toate semnificațiile lui `kill` și ale lui `echo`;
-    3. afișați `PATH` și găsiți în care dintre directoarele lui se află `sort`.
+    </details>
 
-    **Verificare:** `cd` și `type` sunt interne, `ls` este un alias, `sort` și `sleep` sunt în `/usr/bin`; `kill` și
-    `echo` sunt interne și există și ca programe în `/usr/bin`. Pentru un program pe care l-ați rulat deja, `type`
-    spune `hashed`, de exemplu `sleep is hashed (/usr/bin/sleep)`: shell-ul ține minte unde l-a găsit. <small>→ [Comenzi interne și externe](#built-in-and-external-commands) · [Căutarea în `PATH`](#the-path-search)</small>
+14. **Globuri**: Selectați fișiere după nume, în `~/lab04/glob`.
+    <small>→ [Globbing](#globbing)</small>
 
-23. **Comandă negăsită**:
-    1. rulați `sl` (o greșeală de tastare pentru `ls`) și afișați codul de ieșire;
-    2. aflați cu `type` dacă `sl` există;
-    3. rulați `/usr/bin/nope` și afișați codul de ieșire.
+    1. afișați toate fișierele `.png`, apoi pozele cu o cifră după `photo`, apoi pe cele **fără** cifră;
+    2. afișați toate fișierele al căror nume are exact 8 caractere (numărați și extensia);
+    3. afișați toate fișierele `.pdf`;
+    4. afișați numele `photo7.png` și `photo8.png`, cu `{...}`.
 
-    **Verificare:** shell-ul a căutat prin toate directoarele din `PATH` și nu a găsit niciun `sl`: codul de ieșire
-    este `127`, codul shell-ului pentru _command not found_; `/usr/bin/nope` este o cale care nu există, iar codul de
-    ieșire este tot `127`. Dacă shell-ul se oferă să instaleze un pachet pentru `sl`, răspundeți `N`. <small>→ [Căutarea în `PATH`](#the-path-search) · [Parametri speciali](#special-parameters---and-)</small>
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    1. `photoA.png` apare în prima și în a treia listă, nu și în a doua.
+    2. `todo.txt`.
+    3. `*.pdf`: niciun fișier nu se potrivește, așa că `echo` a primit globul ca atare.
+    4. Ambele nume, chiar dacă fișierele nu există.
+
+    </details>
+
+15. **Internă, externă sau inexistentă**: Aflați ce este fiecare comandă și ce face shell-ul când nu găsește nimic.
+    <small>→ [Comenzi interne și externe](#built-in-and-external-commands) · [Căutarea în `PATH`](#the-path-search)</small>
+
+    1. aflați ce sunt `cd`, `ls`, `sort`, `type` și `sleep` și toate semnificațiile lui `kill` și ale lui `echo`;
+    2. găsiți în care dintre directoarele din `PATH` se află programul `sort`;
+    3. rulați `sl` (o greșeală de tastare pentru `ls`) și `/usr/bin/nope` și afișați codul de ieșire după fiecare.
+
+    <details className="reveal">
+    <summary>Indiciu</summary>
+
+    `help type`: opțiunea `-a`. Dacă shell-ul se oferă să instaleze un pachet pentru `sl`, răspundeți `N`.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    1. `cd` și `type` sunt interne, `ls` este un alias, `sort` și `sleep` sunt în `/usr/bin`; `kill` și `echo` sunt
+       interne și există și în `/usr/bin`.
+    2. `/usr/bin`; `type sort` poate spune `sort is hashed (/usr/bin/sort)`: shell-ul ține minte unde l-a găsit.
+    3. `127` de ambele dăți: `sl` nu este în niciun director din `PATH`, iar `/usr/bin/nope` este o cale care nu există.
+
+    </details>
 
 ### 🏠 Mai departe {/* #going-further */}
 
-24. **Terminalul în ps**:
-    1. listați cu `ps` procesele terminalului;
-    2. afișați din `/proc/$$/fd` descriptorii de fișier `0`, `1` și `2` ai shell-ului.
+Fiecare exercițiu începe cu **obiectivul** lui: rezultatul de atins sau ce trebuie aflat. La final, verificați
+obiectivul însuși, nu doar că fiecare comandă a mers. Exercițiile folosesc fișierele din `~/lab04` de la Primii pași;
+dacă ați modificat sau ați șters vreunul, rulați din nou comenzile din exercițiul 1.
 
-    **Verificare:** coloana `TTY` din `ps` și cele trei link-uri din `/proc/$$/fd` arată același pseudoterminal ca
-    `tty`. <small>→ [Emulatoare de terminal](#terminal-emulators) · [Sistemul de fișiere `/proc`](/docs/labs/03#the-proc-file-system)</small>
+**Terminale și semnale**
 
-25. **Nume și numere**:
-    1. în al doilea terminal, rulați `sleep 1000`;
-    2. în primul terminal, încheiați-l cu `kill`, dând semnalul `SIGTERM` prin **numărul** lui;
-    3. rulați din nou `sleep 1000` și încheiați-l, dând `SIGTERM` prin **numele** lui, cu `SIG` în față.
+16. **Terminalul în ps**: Găsiți pseudoterminalul shell-ului în trei locuri.
+    <small>→ [Emulatoare de terminal](#terminal-emulators) · [Sistemul de fișiere `/proc`](/docs/labs/03#the-proc-file-system)</small>
 
-    **Verificare:** de ambele dăți, al doilea terminal afișează `Terminated`: `kill -15`, `kill -TERM` și
-    `kill -SIGTERM` trimit același semnal. <small>→ [Trimiterea unui semnal](#sending-a-signal-kill)</small>
+    1. listați procesele terminalului;
+    2. afișați din `/proc/$$/fd` unde indică descriptorii de fișier `0`, `1` și `2` ai shell-ului.
 
-26. **Încheiați un proces**:
-    1. în al doilea terminal, rulați `sleep 1000`;
-    2. în primul terminal, încheiați-l cu `kill` și semnalul lui implicit;
-    3. rulați din nou `sleep 1000` și încheiați-l cu `SIGKILL`.
+    <details className="reveal">
+    <summary>Verificare</summary>
 
-    **Verificare:** al doilea terminal afișează `Terminated` prima dată și `Killed` a doua oară. <small>→ [Trimiterea unui semnal](#sending-a-signal-kill)</small>
+    1. Coloana `TTY` arată același pseudoterminal ca `tty`, de exemplu `pts/0`.
+    2. Toți trei indică spre `/dev/pts/0`.
 
-27. **SIGINT trimis cu kill**:
-    1. în al doilea terminal, rulați `bash stubborn.sh`;
-    2. în primul terminal, aflați PID-ul scriptului (căutați `stubborn` cu `pgrep -f`);
-    3. trimiteți-i `SIGINT` cu `kill`;
-    4. încheiați-l cu `SIGTERM`.
+    </details>
 
-    **Verificare:** `SIGINT` trimis cu `kill` are același efect ca <kbd>Ctrl</kbd>+<kbd>C</kbd>: mesajul apare în al
-    doilea terminal; `SIGTERM` încheie scriptul, pentru că nu are o rutină de tratare pentru el. <small>→ [Trimiterea unui semnal](#sending-a-signal-kill) · [Tratarea unui semnal](#handling-a-signal-trap)</small>
+17. **Nume și numere**: Trimiteți același semnal în trei feluri, apoi unul care nu poate fi tratat.
+    <small>→ [Trimiterea unui semnal](#sending-a-signal-kill)</small>
 
-28. **O pauză de la editor**:
-    1. deschideți `stubborn.sh` cu `nano`;
-    2. opriți `nano` cu <kbd>Ctrl</kbd>+<kbd>Z</kbd> (dacă nu se oprește, apăsați <kbd>Ctrl</kbd>+<kbd>T</kbd>, apoi
-       <kbd>Ctrl</kbd>+<kbd>Z</kbd>) și rulați `ls`;
-    3. întoarceți-vă în `nano` și ieșiți din el;
-    4. faceți la fel cu `less stubborn.sh`.
+    1. rulați `sleep 1000` în al doilea terminal și încheiați-l din primul, dând `SIGTERM` prin **numărul** lui;
+    2. faceți din nou la fel, dând `SIGTERM` prin **numele** lui, cu `SIG` în față;
+    3. faceți din nou la fel cu `SIGKILL`.
 
-    **Verificare:** `nano` și `less` revin exact cum le-ați lăsat. <small>→ [Oprire și continuare](#stopping-and-continuing-fg-and-bg)</small>
+    <details className="reveal">
+    <summary>Verificare</summary>
 
-29. **Un job care citește**:
-    1. porniți `cat` în background;
-    2. listați job-urile;
-    3. aduceți-l în foreground, tastați două linii și încheiați-i intrarea.
+    1. `kill -15 <PID>`: al doilea terminal afișează `Terminated`.
+    2. `kill -SIGTERM <PID>`: din nou `Terminated`.
+    3. `kill -KILL <PID>`: `Killed`.
 
-    **Verificare:** `cat` este `Stopped` imediat; în foreground afișează înapoi fiecare linie pe care o tastați, iar
-    <kbd>Ctrl</kbd>+<kbd>D</kbd> îl încheie. <small>→ [Job-uri care citesc tastatura](#jobs-that-read-the-keyboard)</small>
+    </details>
 
-30. **Un job cu ieșirea lui**:
-    1. căutați cu `find`, în background, fișierele numite `passwd` din tot sistemul de fișiere, cu rezultatul în
-       `found.txt` și erorile aruncate;
-    2. rulați `jobs` până când job-ul este `Done`;
-    3. afișați `found.txt`.
+18. **SIGINT trimis cu kill**: Trimiteți semnalul lui <kbd>Ctrl</kbd>+<kbd>C</kbd> fără tastatură.
+    <small>→ [Trimiterea unui semnal](#sending-a-signal-kill) · [Tratarea unui semnal](#handling-a-signal-trap)</small>
 
-    **Verificare:** nu apare nimic de la `find` în terminal, iar `found.txt` conține `/etc/passwd`. <small>→ [Pornirea unui job](#starting-a-job-) · [Fișiere speciale](/docs/labs/03#special-files)</small>
+    1. rulați `bash stubborn.sh` în al doilea terminal;
+    2. în primul terminal, aflați PID-ul scriptului și trimiteți-i `SIGINT`;
+    3. încheiați-l cu `SIGTERM`.
 
-31. **Job-urile aparțin unui shell**:
+    <details className="reveal">
+    <summary>Indiciu</summary>
+
+    `man pgrep`: opțiunea `-f` potrivește toată linia de comandă, așa că îl găsește pe `stubborn`.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    2. `No interruptions please` apare în al doilea terminal, ca după <kbd>Ctrl</kbd>+<kbd>C</kbd>.
+    3. Scriptul se încheie: nu are o rutină de tratare pentru `SIGTERM`.
+
+    </details>
+
+**Job-uri**
+
+19. **O pauză de la editor**: Editați un fișier și trebuie să rulați o comandă: ieșiți din editor fără să-l închideți.
+    <small>→ [Oprire și continuare](#stopping-and-continuing-fg-and-bg)</small>
+
+    1. deschideți `stubborn.sh` cu `nano`, opriți-l de la tastatură și rulați `ls`;
+    2. întoarceți-vă în `nano` și ieșiți din el;
+    3. faceți la fel cu `less stubborn.sh`.
+
+    <details className="reveal">
+    <summary>Indiciu</summary>
+
+    Dacă <kbd>Ctrl</kbd>+<kbd>Z</kbd> nu oprește `nano`, apăsați <kbd>Ctrl</kbd>+<kbd>T</kbd>, apoi
+    <kbd>Ctrl</kbd>+<kbd>Z</kbd>.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    2. `fg`: `nano` revine exact cum l-ați lăsat.
+    3. La fel pentru `less`.
+
+    </details>
+
+20. **Job-uri și terminalul**: Aflați ce se întâmplă cu un job care citește tastatura și țineți ieșirea unui job departe
+    de comenzile voastre.
+    <small>→ [Job-uri care citesc tastatura](#jobs-that-read-the-keyboard) · [Pornirea unui job](#starting-a-job-)</small>
+
+    1. porniți `cat` în background și listați job-urile;
+    2. aduceți-l în foreground, tastați două linii și încheiați-i intrarea;
+    3. căutați în tot sistemul de fișiere fișierele numite `passwd`, în background, cu rezultatul în `found.txt` și
+       erorile aruncate;
+    4. rulați `jobs` până când job-ul este `Done`, apoi afișați `found.txt`.
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    1. `cat` este `Stopped` imediat.
+    2. `cat` afișează înapoi fiecare linie, iar <kbd>Ctrl</kbd>+<kbd>D</kbd> îl încheie.
+    3. `find / -name passwd > found.txt 2> /dev/null &`: nu apare nimic în terminal.
+    4. `found.txt` conține `/etc/passwd`.
+
+    </details>
+
+21. **Job-urile aparțin unui shell**: Încheiați un job dintr-un alt terminal.
+    <small>→ [Pornirea unui job](#starting-a-job-)</small>
+
     1. în al doilea terminal, porniți `sleep 600` în background;
     2. în primul terminal, listați job-urile;
-    3. în primul terminal, aflați PID-ul lui `sleep 600` cu `pgrep -f 'sleep 600'` și încheiați-l.
+    3. în primul terminal, încheiați `sleep 600`.
 
-    **Verificare:** în primul terminal, `jobs` nu afișează nimic: fiecare shell are doar job-urile lui. `kill %1` nu
-    merge acolo, dar `kill <PID>` merge, iar al doilea terminal afișează `Terminated` după următoarea lui comandă. <small>→ [Pornirea unui job](#starting-a-job-)</small>
+    <details className="reveal">
+    <summary>Verificare</summary>
 
-32. **O tastă, tot grupul**:
+    2. `jobs` nu afișează nimic: fiecare shell are doar job-urile lui.
+    3. `kill %1` nu merge acolo, dar `kill <PID>` merge (găsiți-l cu `pgrep -f 'sleep 600'`); al doilea terminal
+       afișează `Terminated` după următoarea lui comandă.
+
+    </details>
+
+**Sesiuni și prioritate**
+
+22. **O tastă, tot grupul**: Aflați cine primește semnalul lui <kbd>Ctrl</kbd>+<kbd>C</kbd> într-un pipe.
+    <small>→ [Sesiuni și grupuri de procese](#sessions-and-process-groups)</small>
+
     1. rulați `sleep 100 | sleep 200` în al doilea terminal;
-    2. în primul terminal, listați cele două procese cu `pgrep -a sleep`;
+    2. în primul terminal, listați cele două procese;
     3. apăsați <kbd>Ctrl</kbd>+<kbd>C</kbd> în al doilea terminal și listați-le din nou.
 
-    **Verificare:** ambele procese `sleep` s-au încheiat în același timp: semnalul a ajuns la tot grupul din
-    foreground. <small>→ [Sesiuni și grupuri de procese](#sessions-and-process-groups)</small>
+    <details className="reveal">
+    <summary>Verificare</summary>
 
-33. **Spații în jurul lui `=`**:
-    1. rulați `GREETING = hello`;
-    2. rulați `GREETING=good morning`;
-    3. dați corect variabilei `GREETING` valoarea `good morning` și afișați-o.
+    3. `pgrep -a sleep` nu afișează nimic: ambele procese s-au încheiat în același timp.
 
-    **Verificare:** prima comandă dă `command not found` pentru `GREETING`, a doua pentru `morning`, pentru că shell-ul
-    a rulat `morning` cu `GREETING=good` în mediul lui. <small>→ [Variabile de shell și `export`](#shell-variables-and-export)</small>
+    **De ce:** tastele trimit semnalul întregului grup de procese din foreground.
 
-34. **Directorul anterior**:
-    1. mergeți în `/etc`, apoi în `~/lab04`;
-    2. afișați `PWD` și `OLDPWD`;
-    3. rulați `cd -` și afișați-le din nou.
+    </details>
 
-    **Verificare:** `cd -` vă duce înapoi în `/etc`, iar cele două variabile își schimbă valorile între ele. <small>→ [Variabile definite de sistem](#variables-defined-by-the-system)</small>
+23. **O sesiune în mod text**: Aflați cine conduce sesiunea unui terminal virtual și cine a pornit-o.
+    <small>→ [Terminale virtuale](#virtual-terminals) · [Sesiuni și grupuri de procese](#sessions-and-process-groups)</small>
 
-35. **Moștenite de copii**:
-    1. exportați variabila `LEVEL` cu valoarea `1`;
-    2. porniți un `bash` nou (tastați doar `bash`), afișați `LEVEL` și dați-i valoarea `2`;
-    3. ieșiți din copil cu `exit` și afișați din nou `LEVEL`.
+    1. autentificați-vă pe `/dev/tty3` și porniți `sleep 1000 &`;
+    2. reveniți în Sway și listați procesele acelui terminal cu `ps -t tty3 -o pid,ppid,sid,stat,comm`;
+    3. găsiți liderul sesiunii de pe `tty3` și părintele lui;
+    4. întoarceți-vă pe `tty3`, încheiați `sleep` și ieșiți din sesiune.
 
-    **Verificare:** copilul a afișat `1`, primit de la părinte; după `exit`, părintele are tot `1`: copilul și-a
-    schimbat doar propria copie. <small>→ [Variabile de shell și `export`](#shell-variables-and-export)</small>
+    <details className="reveal">
+    <summary>Verificare</summary>
 
-36. **PID-ul shell-ului**:
-    1. afișați PID-ul shell-ului cu `$$` și comparați-l cu linia lui `bash` afișată de `ps`;
-    2. porniți un `bash` nou (tastați `bash`) și afișați din nou `$$` și `ps`;
-    3. ieșiți din el cu `exit` și afișați încă o dată `$$`.
+    3. `bash` este liderul sesiunii: are `s` în `STAT`, iar PID-ul lui este `SID`-ul lui `sleep`; părintele lui este
+       `login`, care v-a verificat parola și l-a pornit.
 
-    **Verificare:** în noul `bash`, `$$` este un alt număr, iar `ps` arată două procese `bash`; după `exit`, `$$` este
-    din nou primul număr. <small>→ [Parametri speciali](#special-parameters---and-)</small>
+    </details>
 
-37. **Mediul din /proc**:
+24. **Ați uitat de nice**: Ați pornit un calcul lung fără `nice`, iar acum încetinește tot restul.
+    <small>→ [Prioritatea proceselor](#process-priority-nice-and-renice)</small>
+
+    1. porniți de două ori `taskset -c 0 yes > /dev/null` în background;
+    2. urmăriți-le pe amândouă cu `top` câteva secunde, apoi ieșiți din el;
+    3. faceți-l pe primul cât mai nice posibil, **fără** să-l opriți, și urmăriți-le din nou cu `top`;
+    4. încheiați ambele job-uri cu **un singur** `kill`.
+
+    <details className="reveal">
+    <summary>Indiciu</summary>
+
+    `top -p <PID1>,<PID2>`; <kbd>q</kbd> închide `top`.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    2. Ambele au `NI` `0` și cam `50` `%CPU`.
+    3. `renice -n 19 -p <PID1>`: primul are `NI` `19` și doar cam `2` `%CPU`, celălalt cam `98`; `PR` a crescut de la
+       `20` la `39`.
+    4. `kill %1 %2`.
+
+    **De ce:** `PR` este prioritatea pe care o calculează kernelul din niceness: `20` + niceness-ul.
+
+    </details>
+
+**Variabile**
+
+25. **Citiți și definiți variabile**: Folosiți variabile într-o comandă și definiți una corect.
+    <small>→ [Variabile de mediu](#environment-variables) · [Variabile de shell și `export`](#shell-variables-and-export)</small>
+
+    1. afișați `HOME`, `USER` și `SHELL` și numărați variabilele de mediu;
+    2. afișați propoziția `I am student and I live in /home/student` cu `echo` și variabilele `USER` și `HOME`;
+    3. rulați `GREETING = hello`, apoi `GREETING=good morning`;
+    4. dați corect variabilei `GREETING` valoarea `good morning` și afișați-o.
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    1. `printenv HOME USER SHELL`; `printenv | wc -l` afișează câteva zeci.
+    2. `echo "I am $USER and I live in $HOME"`.
+    3. `bash: GREETING: command not found`, apoi `bash: morning: command not found`.
+    4. `GREETING="good morning"`.
+
+    **De ce:** la pasul 3, a doua comandă a rulat `morning`, cu `GREETING=good` doar în mediul lui.
+
+    </details>
+
+26. **Variabilele sistemului**: Vedeți două variabile pe care shell-ul le ține la zi și schimbați-vă promptul.
+    <small>→ [Variabile definite de sistem](#variables-defined-by-the-system)</small>
+
+    1. mergeți în `/etc`, apoi în `~/lab04`; afișați `PWD` și `OLDPWD`;
+    2. rulați `cd -` și afișați-le din nou;
+    3. setați `PS1` astfel încât promptul să arate utilizatorul, calea directorului curent (cu `~` pentru directorul
+       utilizatorului) și `$`;
+    4. verificați dacă `PS1` este o variabilă de mediu, apoi închideți terminalul.
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    1. `/home/student/lab04` și `/etc`.
+    2. `cd -` vă duce înapoi în `/etc`, iar cele două valori se schimbă între ele.
+    3. `PS1='\u \w \$ '`: promptul se schimbă imediat.
+    4. `printenv PS1` nu afișează nimic: este o variabilă de shell. Terminalul nou are vechiul prompt.
+
+    </details>
+
+27. **Un shell copil**: Aflați ce primește un shell copil de la părinte și ce poate schimba.
+    <small>→ [Variabile de shell și `export`](#shell-variables-and-export) · [Parametri speciali](#special-parameters---and-)</small>
+
+    1. exportați variabila `LEVEL` cu valoarea `1` și afișați `$$`;
+    2. porniți un `bash` nou (tastați doar `bash`); afișați `LEVEL` și `$$`, dați-i lui `LEVEL` valoarea `2` și rulați
+       `ps`;
+    3. ieșiți din copil cu `exit` și afișați din nou `LEVEL` și `$$`.
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    2. Copilul afișează `1` și un alt PID; `ps` arată două procese `bash`.
+    3. Din nou `1` și primul PID: copilul și-a schimbat doar propria copie.
+
+    </details>
+
+28. **Mediul din /proc**: Citiți mediul unui alt proces.
+    <small>→ [O variabilă pentru o singură comandă](#a-variable-for-one-command) · [Sistemul de fișiere `/proc`](/docs/labs/03#the-proc-file-system)</small>
+
     1. în al doilea terminal, rulați `MESSAGE=secret sleep 1000`;
-    2. în primul terminal, aflați PID-ul lui `sleep` și afișați-i mediul din `/proc/<PID>/environ`, cu octeții `\0`
-       înlocuiți cu linii noi (căutați în `man tr` cum se înlocuiește un caracter), păstrând doar linia cu `MESSAGE`;
+    2. în primul terminal, afișați linia cu `MESSAGE` din `/proc/<PID>/environ` al lui `sleep`;
     3. căutați la fel `MESSAGE` în mediul celui de-al doilea shell.
 
-    **Verificare:** `sleep` are `MESSAGE=secret`, shell-ul din al doilea terminal nu. `/proc/<PID>/environ` arată
-    mediul pe care l-a primit un proces când a **pornit**: o variabilă pe care shell-ul o exportă mai târziu nu apare
-    acolo. <small>→ [O variabilă pentru o singură comandă](#a-variable-for-one-command) · [Sistemul de fișiere `/proc`](/docs/labs/03#the-proc-file-system)</small>
+    <details className="reveal">
+    <summary>Indiciu</summary>
 
-38. **Limba mesajelor**:
+    Variabilele din `environ` sunt separate de octeți `\0`: `man tr`, căutați cum se înlocuiește un caracter.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    2. `tr '\0' '\n' < /proc/<PID>/environ | grep MESSAGE` afișează `MESSAGE=secret`.
+    3. Nimic: shell-ul nu o are.
+
+    **De ce:** `environ` arată mediul pe care l-a primit un proces când a **pornit**.
+
+    </details>
+
+29. **Limba mesajelor**: Schimbați limba unei singure comenzi.
+    <small>→ [O variabilă pentru o singură comandă](#a-variable-for-one-command)</small>
+
     1. rulați `ls /nope` cu `LANG` setat la `ro_RO.UTF-8` doar pentru `ls`;
-    2. sortați `my list.txt` cu `sort` (numele conține un spațiu), apoi cu `LANG=C` doar pentru `sort`.
+    2. afișați `LANG`, apoi sortați `my list.txt` (numele conține un spațiu);
+    3. sortați-l din nou, cu `LANG=C` doar pentru `sort`.
 
-    **Verificare:** eroarea este în română (dacă limba este instalată); `sort` afișează `apple`, `Banana`, `cherry`,
-    dar cu `LANG=C` afișează întâi `Banana`: compară octeții, iar toate majusculele vin înaintea minusculelor. <small>→ [O variabilă pentru o singură comandă](#a-variable-for-one-command)</small>
+    <details className="reveal">
+    <summary>Verificare</summary>
 
-39. **Un prompt nou**:
-    1. setați `PS1` astfel încât promptul să arate utilizatorul, calea directorului curent (cu `~` pentru directorul
-       utilizatorului) și `$` (vedeți sfatul din [Variabile definite de sistem](#variables-defined-by-the-system));
-    2. mergeți în `~/lab04/glob`;
-    3. verificați dacă `PS1` este o variabilă de mediu.
+    1. `ls: nu se poate accesa '/nope': ...`, dacă limba română este instalată.
+    2. Cu o limbă precum `en_US.UTF-8`: `apple`, `Banana`, `cherry` (cu `C.UTF-8`, ca la pasul 3).
+    3. `Banana`, `apple`, `cherry`.
 
-    **Verificare:** promptul se schimbă imediat și arată `~/lab04/glob`; `printenv PS1` nu afișează nimic: este o
-    variabilă de shell. Închideți terminalul ca să recăpătați vechiul prompt. <small>→ [Variabile definite de sistem](#variables-defined-by-the-system)</small>
+    **De ce:** `LANG=C` compară octeții, iar toate majusculele vin înaintea minusculelor.
 
-40. **Desfaceți o linie de comandă**: Fără s-o rulați, scrieți ce cuvinte primește `sort` și unde merg rezultatul și
+    </details>
+
+**Linia de comandă**
+
+30. **Desfaceți o linie de comandă**: Fără s-o rulați, scrieți ce cuvinte primește `sort` și unde merg rezultatul și
     erorile lui, pentru:
 
     ```bash
     LANG=C sort -r "$HOME/my notes.txt" my\ list.txt *.csv > sorted.txt 2> errors.txt
     ```
 
-    apoi înlocuiți `sort` cu `printf '[%s]\n'` și eliminați redirectarea `> sorted.txt`, ca să vă verificați
+    Apoi înlocuiți `sort` cu `printf '[%s]\n'` și eliminați redirectarea `> sorted.txt`, ca să vă verificați
     răspunsul.
+    <small>→ [Linia de comandă](#the-command-line)</small>
 
-    **Verificare:** 5 cuvinte: `-r`, `/home/student/my notes.txt`, `my list.txt`, `a.csv` și `b.csv`. Ieșirea lui
-    `sort` merge în `sorted.txt`, iar erorile în `errors.txt`; `LANG=C` există doar în mediul lui. <small>→ [Linia de comandă](#the-command-line)</small>
+    <details className="reveal">
+    <summary>Verificare</summary>
 
-41. **Redirectări oriunde**:
-    1. rulați `2> errors.txt ls > list.txt /nope .`;
-    2. afișați cele două fișiere;
-    3. scrieți aceeași comandă cu redirectările la final.
+    5 cuvinte: `-r`, `/home/student/my notes.txt`, `my list.txt`, `a.csv` și `b.csv`. Ieșirea merge în `sorted.txt`,
+    iar erorile în `errors.txt`; `LANG=C` există doar în mediul lui `sort`.
 
-    **Verificare:** de ambele dăți, `list.txt` conține fișierele din `~/lab04`, iar `errors.txt` eroarea pentru
-    `/nope`. <small>→ [Ordinea redirectărilor](#the-order-of-redirects)</small>
+    </details>
 
-42. **Ordinea redirectărilor**:
-    1. rulați `ls /nope . > all.txt 2>&1` și afișați `all.txt`;
-    2. rulați `ls /nope . 2>&1 > all.txt` și afișați `all.txt`.
+31. **Redirectări oriunde, în ordine**: Puneți redirectările în alte locuri și aflați când contează ordinea lor.
+    <small>→ [Ordinea redirectărilor](#the-order-of-redirects)</small>
 
-    **Verificare:** prima dată, atât lista, cât și eroarea sunt în fișier; a doua oară, eroarea apare pe ecran, pentru
-    că `2` a fost copiat din `1` înainte ca `1` să se schimbe. <small>→ [Ordinea redirectărilor](#the-order-of-redirects)</small>
+    1. rulați `2> errors.txt ls > list.txt /nope .` și afișați cele două fișiere;
+    2. scrieți aceeași comandă cu redirectările la final;
+    3. rulați `ls /nope . > all.txt 2>&1` și afișați `all.txt`; apoi la fel cu `2>&1 > all.txt`.
 
-43. **Variabile cu spații**:
-    1. definiți `FILE="my notes.txt"`;
-    2. rulați `cat $FILE`, apoi `cat "$FILE"`;
-    3. definiți `OPTS="-t, -k2 -n"` și sortați `a.csv` și `b.csv` cu `sort $OPTS`, apoi cu `sort "$OPTS"`.
+    <details className="reveal">
+    <summary>Verificare</summary>
 
-    **Verificare:** `cat $FILE` caută `my` și `notes.txt`; `cat "$FILE"` merge. `sort $OPTS` primește trei opțiuni și
-    sortează liniile după numărul de după virgulă: `cherry,1`, `banana,3`, `apple,5`, `kiwi,7`. `sort "$OPTS"` primește
-    un singur cuvânt, așa că `-t` ia `, -k2 -n` drept separator: `sort: multi-character tab`. <small>→ [Ghilimele și caracterul `\`](#quoting-and-escaping)</small>
+    1. `list.txt` conține fișierele din `~/lab04`, `errors.txt` eroarea pentru `/nope`.
+    2. `ls /nope . > list.txt 2> errors.txt`: aceleași fișiere.
+    3. Prima dată, atât lista, cât și eroarea sunt în fișier; a doua oară, eroarea apare pe ecran.
 
-44. **Nume speciale**:
+    **De ce:** `2>&1` copiază locul în care merge `1` **în acel moment**.
+
+    </details>
+
+32. **Variabile cu spații**: Aflați de ce o variabilă are nevoie de ghilimele duble.
+    <small>→ [Ghilimele și caracterul `\`](#quoting-and-escaping)</small>
+
+    1. definiți `FILE="my notes.txt"` și rulați `cat $FILE`, apoi `cat "$FILE"`;
+    2. definiți `OPTS="-t, -k2 -n"` și sortați `a.csv` și `b.csv` cu `sort $OPTS`, apoi cu `sort "$OPTS"`.
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    1. `cat $FILE` caută `my` și `notes.txt`; `cat "$FILE"` merge.
+    2. `sort $OPTS` primește trei opțiuni și afișează `cherry,1`, `banana,3`, `apple,5`, `kiwi,7`; `sort "$OPTS"`
+       primește un singur cuvânt, așa că `-t` ia `, -k2 -n` drept separator: `sort: multi-character tab`.
+
+    </details>
+
+33. **Nume speciale**: Creați și ștergeți fișiere ale căror nume au caractere speciale.
+    <small>→ [Ghilimele și caracterul `\`](#quoting-and-escaping)</small>
+
     1. creați fișierele `rock & roll.txt`, `it's mine.txt` și `$HOME.txt` cu **o singură** comandă `touch`;
     2. listați-le cu `ls`, apoi cu `ls -N`;
     3. ștergeți-le cu **o singură** comandă `rm`, de data aceasta folosind `\` în loc de ghilimele.
 
-    **Verificare:** `ls` arată numele între ghilimele, doar la afișare; `ls -N` arată exact aceste trei nume, iar
-    `$HOME.txt` nu este `/home/student.txt`. `rm` le șterge pe toate trei. <small>→ [Ghilimele și caracterul `\`](#quoting-and-escaping)</small>
+    <details className="reveal">
+    <summary>Verificare</summary>
 
-45. **Nume din acolade**:
-    1. în `~/lab04`, creați directoarele `trips/2025` și `trips/2026` cu o singură comandă `mkdir -p` și `{...}`;
-    2. creați fișierele `jan.txt`, `feb.txt` și `mar.txt` în ambele directoare, cu o singură comandă `touch`;
+    2. `ls` arată numele între ghilimele, doar la afișare; `ls -N` arată exact cele trei nume, iar `$HOME.txt` nu este
+       `/home/student.txt`.
+    3. `rm rock\ \&\ roll.txt it\'s\ mine.txt \$HOME.txt` le șterge pe toate trei.
+
+    </details>
+
+34. **Nume din acolade**: Creați un arbore de directoare și fișiere cu două comenzi.
+    <small>→ [Globbing](#globbing)</small>
+
+    1. în `~/lab04`, creați `trips/2025` și `trips/2026` cu o singură comandă `mkdir -p` și `{...}`;
+    2. creați `jan.txt`, `feb.txt` și `mar.txt` în ambele directoare, cu o singură comandă `touch`;
     3. afișați rezultatul cu `tree trips`.
 
-    **Verificare:** `tree` arată două directoare cu câte trei fișiere; verificați ce cuvinte a generat shell-ul cu
-    `echo trips/{2025,2026}/{jan,feb,mar}.txt`. <small>→ [Globbing](#globbing)</small>
+    <details className="reveal">
+    <summary>Verificare</summary>
 
-46. **Mai multe globuri**: În `~/lab04/glob`:
-    1. afișați toate fișierele `.txt` din `glob`, la orice adâncime (activați întâi `globstar`);
+    3. Două directoare cu câte trei fișiere; `echo trips/{2025,2026}/{jan,feb,mar}.txt` arată cele 6 cuvinte generate de
+       shell.
+
+    </details>
+
+35. **Mai multe globuri**: Folosiți globurile care merg mai adânc, în `~/lab04/glob`.
+    <small>→ [Globbing](#globbing)</small>
+
+    1. afișați toate fișierele `.txt`, la orice adâncime;
     2. afișați doar `photo1.png` și `photo2.png`, cu un singur glob;
     3. creați `photo4.png`, `photo5.png` și `photo6.png` cu un singur `touch` și un interval `{...}`;
     4. afișați fișierele ascunse din directorul utilizatorului cu `echo ~/.*` și verificați dacă lista conține `.` și
-       `..`; găsiți în `man bash` opțiunea `shopt` care decide acest lucru.
+       `..`.
 
-    **Verificare:** prima listă conține `docs/2026/exam.txt`, `docs/plan.txt`, `notes.txt` și `todo.txt`;
-    `photo?.png` se potrivește acum cu 7 fișiere; `~/.*` conține `.bashrc` și celelalte fișiere ascunse, dar nu și
-    `.` și `..`: opțiunea `globskipdots` este activată implicit începând cu `bash` 5.2. <small>→ [Globbing](#globbing)</small>
+    <details className="reveal">
+    <summary>Indiciu</summary>
 
-47. **Glob sau text**: În `~/lab04/glob`:
-    1. rulați `find . -name *.txt`;
-    2. rulați `find . -name "*.txt"`;
-    3. aflați de ce eșuează prima, folosind `printf '[%s]\n'` în loc de `find`.
+    `man bash`: căutați `globstar` și `globskipdots`.
 
-    **Verificare:** fără ghilimele, shell-ul a înlocuit `*.txt` cu `notes.txt todo.txt` înainte să pornească `find`,
-    așa că `find` a primit parametri greșiți (`find: paths must precede expression`); cu ghilimele, `find` a primit
-    tiparul și a găsit toate cele 4 fișiere. <small>→ [Globbing](#globbing)</small>
+    </details>
 
-48. **Rulați un program dintr-un director**: În `~/lab04`:
-    1. rulați `hello`;
-    2. rulați-l cu o cale relativă, apoi cu o cale absolută;
-    3. mergeți în `~/lab04/bin` și rulați-l de acolo;
-    4. adăugați `~/lab04/bin` la **finalul** lui `PATH`, mergeți în directorul utilizatorului și rulați `hello`.
+    <details className="reveal">
+    <summary>Verificare</summary>
 
-    **Verificare:** `hello` simplu dă `command not found`, dar `bin/hello`, `/home/student/lab04/bin/hello` și, în
-    `bin`, `./hello` merg; după schimbarea lui `PATH`, `hello` merge din orice director, iar `type hello` îi arată
-    calea (`hello is hashed (...)`, pentru că l-ați rulat deja). <small>→ [Căutarea în `PATH`](#the-path-search)</small>
+    1. După `shopt -s globstar`, `echo **/*.txt` afișează `docs/2026/exam.txt`, `docs/plan.txt`, `notes.txt` și
+       `todo.txt`.
+    2. `photo[12].png`.
+    3. `touch photo{4..6}.png`: `photo?.png` se potrivește acum cu 7 fișiere.
+    4. `.bashrc` și celelalte fișiere ascunse, dar nu și `.` și `..`: `globskipdots` este activată implicit începând cu
+       `bash` 5.2.
 
-49. **Un PATH stricat**: Deschideți un terminal nou:
-    1. setați `PATH` la `/tmp` și rulați `ls`;
-    2. rulați `/usr/bin/ls`;
-    3. rulați `cd ~` și `echo $HOME`;
+    </details>
+
+36. **Glob sau text**: Aflați de ce eșuează un `find` fără ghilimele, în `~/lab04/glob`.
+    <small>→ [Globbing](#globbing)</small>
+
+    1. rulați `find . -name *.txt`, apoi `find . -name "*.txt"`;
+    2. înlocuiți `find` cu `printf '[%s]\n'` în prima comandă, ca să vedeți ce a primit.
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    1. Prima afișează `find: paths must precede expression`; a doua găsește 4 fișiere.
+    2. `[.]`, `[-name]`, `[notes.txt]`, `[todo.txt]`: shell-ul a înlocuit globul înainte să pornească `find`.
+
+    </details>
+
+**Rularea unei comenzi**
+
+37. **Căi și PATH**: Rulați un program care nu este în `PATH`, apoi stricați intenționat `PATH`.
+    <small>→ [Căutarea în `PATH`](#the-path-search)</small>
+
+    1. în `~/lab04`, rulați `hello`, apoi rulați-l cu o cale relativă și cu o cale absolută;
+    2. mergeți în `~/lab04/bin` și rulați-l de acolo;
+    3. adăugați `~/lab04/bin` la **finalul** lui `PATH`, mergeți în directorul utilizatorului, rulați `hello` și aflați
+       de unde a rulat;
+    4. deschideți un terminal nou, setați `PATH` la `/tmp` și rulați `ls`, `/usr/bin/ls`, `cd ~` și `echo $HOME`;
+       închideți-l.
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    1. `command not found`, apoi `bin/hello` și `/home/student/lab04/bin/hello` afișează `Hello!`.
+    2. `./hello`.
+    3. `PATH="$PATH:$HOME/lab04/bin"`; `type hello` afișează `hello is hashed (/home/student/lab04/bin/hello)`.
+    4. `ls` dă `command not found`, dar `/usr/bin/ls` merge; merg și `cd` și `echo`, pentru că sunt interne.
+
+    </details>
+
+38. **Propriul bin**: Faceți ca `hello` să meargă din orice director, în orice terminal nou.
+    <small>→ [Căutarea în `PATH`](#the-path-search)</small>
+
+    1. creați `~/.local/bin`, dacă nu există, și copiați acolo `bin/hello`;
+    2. deschideți un terminal **nou**, rulați `hello` din directorul utilizatorului și aflați de unde a rulat.
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    2. `type hello` afișează `hello is hashed (/home/student/.local/bin/hello)`: pe Fedora, acest director este deja
+       în `PATH`.
+
+    </details>
+
+39. **Cine câștigă**: Puneți propriile `ls` și `echo` înaintea celor reale și aflați pe care îl rulează shell-ul.
+    <small>→ [Căutarea în `PATH`](#the-path-search)</small>
+
+    1. creați directorul `~/lab04/first` cu două programe, `ls` și `echo`, care afișează `Not the real ls!` și
+       `Not the real echo!`;
+    2. adăugați `~/lab04/first` la **începutul** lui `PATH`;
+    3. rulați `ls`, `\ls`, `/usr/bin/ls` și `echo hi`, apoi `type -a ls` și `type -a echo`;
     4. închideți terminalul.
 
-    **Verificare:** `ls` dă `command not found`, dar `/usr/bin/ls` merge, pentru că este o cale; `cd` și `echo` merg
-    în continuare, pentru că sunt comenzi interne. <small>→ [Căutarea în `PATH`](#the-path-search)</small>
+    <details className="reveal">
+    <summary>Indiciu</summary>
 
-50. **Propriul bin**:
-    1. creați `~/.local/bin`, dacă nu există, și copiați acolo `bin/hello`;
-    2. deschideți un terminal **nou** și rulați `hello` din directorul utilizatorului;
-    3. aflați de unde a fost pornit.
+    Procedați ca pentru `bin/hello` din exercițiul 1: `printf` cu ghilimele **simple**, apoi `chmod +x`.
 
-    **Verificare:** `type hello` afișează `hello is hashed (/home/student/.local/bin/hello)`: pe Fedora, acest
-    director este deja în `PATH`. <small>→ [Căutarea în `PATH`](#the-path-search)</small>
+    </details>
 
-51. **Cine câștigă**:
-    1. creați directorul `~/lab04/first` cu două programe, `ls` și `echo`, care afișează `Not the real ls!` și
-       `Not the real echo!` (procedați ca pentru `bin/hello` din exercițiul 1: `printf` cu ghilimele **simple**, apoi
-       `chmod +x`);
-    2. adăugați `~/lab04/first` la **începutul** lui `PATH`;
-    3. rulați `ls`, `\ls`, `/usr/bin/ls` și `echo hi`;
-    4. rulați `type -a ls` și `type -a echo`;
-    5. închideți terminalul.
+    <details className="reveal">
+    <summary>Verificare</summary>
 
-    **Verificare:** `ls` și `\ls` (care ocolește aliasul) afișează amândouă `Not the real ls!`: aliasul doar înlocuiește
-    cuvântul `ls` cu `ls --color=auto`, iar acest `ls` este căutat tot în `PATH`, unde `~/lab04/first` vine primul.
-    `/usr/bin/ls` este o cale, deci nu se mai caută nimic. `echo hi` afișează `hi`: o comandă internă are prioritate
-    față de căutarea în `PATH`. `type -a` listează semnificațiile în ordinea în care le încearcă shell-ul. <small>→ [Căutarea în `PATH`](#the-path-search)</small>
+    3. `ls` și `\ls` (care ocolește aliasul) afișează `Not the real ls!`; `/usr/bin/ls` listează fișierele; `echo hi`
+       afișează `hi`. `type -a` listează semnificațiile în ordinea în care le încearcă shell-ul.
 
-### 📝 Provocări {/* #challenges */}
+    **De ce:** aliasul doar înlocuiește `ls` cu `ls --color=auto`, iar acest `ls` este căutat tot în `PATH`; o comandă
+    internă are prioritate față de căutarea în `PATH`.
 
-52. **Ignorați și restaurați**:
-    1. modificați `stubborn.sh` astfel încât să **ignore** și `SIGTERM`;
-    2. rulați-l în al doilea terminal și încercați să-l încheiați din primul terminal cu `kill`, apoi cu `kill -KILL`;
-    3. în shell-ul vostru, faceți ca `SIGINT` să afișeze `Not now`, apăsați <kbd>Ctrl</kbd>+<kbd>C</kbd> la prompt,
-       apoi reveniți la acțiunea implicită.
+    </details>
 
-    **Verificare:** `kill` nu are niciun efect asupra scriptului, iar `kill -KILL` îl încheie; `trap -p` arată rutina
-    de tratare a shell-ului înainte s-o eliminați. <small>→ [Tratarea unui semnal](#handling-a-signal-trap)</small>
+40. **Propriul alias**: Faceți ca `lt` să listeze fișierele unui director, cele mai noi primele, în orice terminal nou.
+    <small>→ [Comenzi interne și externe](#built-in-and-external-commands)</small>
 
-53. **Omorâți shell-ul**:
-    1. deschideți un terminal nou și porniți în el `sleep 1000 &` și `sleep 2000 &`;
-    2. afișați PID-ul acestui shell;
-    3. dintr-un alt terminal, încheiați acest shell cu `SIGKILL`;
-    4. listați procesele din sesiunea shell-ului omorât (căutați în `man ps` opțiunea care selectează o sesiune), cu
-       coloanele `pid`, `ppid`, `sid`, `tty` și `comm`;
-    5. încheiați cele două procese `sleep`.
-
-    **Verificare:** fereastra s-a închis, dar ambele procese `sleep` rulează în continuare, fără terminal; noul lor
-    părinte este procesul cu PID-ul `1` sau un proces care adoptă orfanii, cum este `systemd --user`. Shell-ul nu a
-    putut să le trimită `SIGHUP`. <small>→ [Închiderea terminalului](#closing-the-terminal-sighup-and-nohup)</small>
-
-54. **O sesiune în mod text**:
-    1. autentificați-vă pe `/dev/tty3` (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F3</kbd>) și porniți `sleep 1000 &`;
-    2. reveniți în Sway și listați procesele acelui terminal cu `ps -t tty3 -o pid,ppid,sid,stat,comm`;
-    3. găsiți liderul sesiunii de pe `tty3` și părintele lui;
-    4. întoarceți-vă pe `tty3`, încheiați `sleep` și ieșiți din sesiune.
-
-    **Verificare:** `bash` este liderul sesiunii: are `s` în `STAT`, iar PID-ul lui este `SID`-ul lui `sleep`; părintele
-    lui este `login`, care v-a verificat parola și l-a pornit. <small>→ [Terminale virtuale](#virtual-terminals) · [Sesiuni și grupuri de procese](#sessions-and-process-groups)</small>
-
-55. **De ce cd este intern**: Fedora are și un program numit `cd`, în `/usr/bin`.
-    1. găsiți-l cu `type -a cd`;
-    2. mergeți în directorul utilizatorului, rulați `/usr/bin/cd /tmp` și afișați directorul curent;
-    3. explicați ce s-a întâmplat.
-
-    **Verificare:** directorul curent este tot directorul utilizatorului: `/usr/bin/cd` a rulat ca proces copil, și-a
-    schimbat doar propriul director curent, apoi s-a încheiat. <small>→ [Comenzi interne și externe](#built-in-and-external-commands)</small>
-
-56. **Propriul alias**:
     1. adăugați cu `nano` linia `alias lt='ls -lt'` la finalul fișierului `~/.bashrc`;
     2. rulați `lt` în același terminal, apoi într-un terminal **nou**;
-    3. în terminalul vechi, rulați `source ~/.bashrc` și încercați din nou `lt`;
-    4. aflați cu `type` ce este `lt`.
+    3. în terminalul vechi, rulați `source ~/.bashrc` și încercați din nou `lt`; aflați cu `type` ce este `lt`.
 
-    **Verificare:** în terminalul vechi, `lt` dă la început `command not found`: `bash` citește `~/.bashrc` doar când
-    pornește sau când îi cereți asta cu `source`; în terminalul nou, și după `source`, `lt` listează fișierele, cele
-    mai noi primele, iar `type` afișează ``lt is aliased to `ls -lt'``. <small>→ [Comenzi interne și externe](#built-in-and-external-commands)</small>
+    <details className="reveal">
+    <summary>Verificare</summary>
 
-57. **Un mediu gol**: Căutați în `man env` opțiunea care pornește o comandă cu un mediu **gol**.
-    1. rulați `env` cu această opțiune, urmat de `bash -c 'echo "[$HOME] [$PATH]"'`;
-    2. rulați `env` cu această opțiune, urmat de `bash -c 'ls'`;
-    3. rulați `env` cu această opțiune, urmat de `TZ=Asia/Tokyo /usr/bin/date`.
+    2. `command not found` în terminalul vechi; terminalul nou listează fișierele, cele mai noi primele.
+    3. `lt` merge; `type lt` afișează ``lt is aliased to `ls -lt'``.
 
-    **Verificare:** `HOME` este gol, iar `PATH` are o valoare implicită pe care `bash` o setează singur, așa că `ls`
-    merge în continuare; `date` afișează ora din Tokyo: singura variabilă pe care a primit-o este `TZ`. <small>→ [Variabile de mediu](#environment-variables)</small>
+    **De ce:** `bash` citește `~/.bashrc` doar când pornește sau când îi cereți asta cu `source`.
 
-58. **PID-uri în background**:
-    1. porniți `sleep 300 | sleep 400` în background;
-    2. afișați `$!` și listați job-urile cu PID-urile lor;
-    3. încheiați tot job-ul cu un singur `kill`, folosind ID-ul de job.
+    </details>
 
-    **Verificare:** `$!` este PID-ul lui `sleep 400`, ultimul proces din pipe; `jobs -l` arată ambele PID-uri; `kill %1`
-    încheie ambele procese, pentru că trimite semnalul întregului grup de procese. <small>→ [Pornirea unui job](#starting-a-job-) · [Sesiuni și grupuri de procese](#sessions-and-process-groups)</small>
+**Curățenie**
 
-59. **Numărați cu globuri**: Mergeți în `/usr/bin` și, fără `ls` sau `find`, folosind doar un glob:
-    1. afișați, câte unul pe linie, programele al căror nume începe cu `g` și are exact 4 caractere (folosiți
-       `printf '%s\n'`);
-    2. numărați-le, în aceeași linie de comandă;
-    3. faceți la fel pentru programele al căror nume se termină cu o cifră;
-    4. întoarceți-vă în `~/lab04`.
+41. **Curățenie**: Eliminați tot ce au creat exercițiile în afară de fișierele din exercițiul 1.
+    <small>→ [Gestionarea fișierelor](/docs/labs/02#managing-files)</small>
 
-    **Verificare:** primul număr este același cu cel dat de `find /usr/bin -maxdepth 1 -name 'g???' | wc -l`; prima
-    listă conține `gzip` și `grep`, iar a treia conține `python3`. <small>→ [Globbing](#globbing) · [Pipe-uri](/docs/labs/03#pipes-)</small>
-
-60. **Un alt shell**:
-    1. instalați `zsh` cu `sudo dnf install zsh` și porniți-l tastând `zsh` (dacă afișează un meniu de configurare,
-       apăsați <kbd>q</kbd>);
-    2. în `~/lab04/glob`, rulați `echo *.pdf` și `echo docs/**/*.txt`;
-    3. definiți `NAME="Alice   Smith"` și rulați `printf '[%s]\n' $NAME`;
-    4. ieșiți din `zsh` cu `exit`, deschideți un terminal **nou** (ca `globstar` să fie dezactivat), mergeți în
-       `~/lab04/glob`, definiți din nou `NAME` și rulați aceleași trei comenzi în `bash`.
-
-    **Verificare:** `zsh` afișează `zsh: no matches found: *.pdf` și nu rulează `echo`; înțelege `**` fără nicio
-    opțiune și **nu** împarte `$NAME` în cuvinte. `bash` afișează `*.pdf`, doar `docs/2026/exam.txt` (fără
-    `globstar`, `**` este `*`) și două cuvinte. <small>→ [Globbing](#globbing) · [Ghilimele și caracterul `\`](#quoting-and-escaping)</small>
-
-61. **Codul de ieșire al unui semnal**:
-    1. rulați `sleep 100`, opriți-l cu <kbd>Ctrl</kbd>+<kbd>C</kbd> și afișați codul de ieșire;
-    2. faceți la fel cu <kbd>Ctrl</kbd>+<kbd>\\</kbd>;
-    3. rulați `bash -c 'kill -KILL $$'` (un shell care își trimite singur `SIGKILL`) și afișați codul de ieșire.
-
-    **Verificare:** codurile de ieșire sunt `130`, `131` și `137`: un proces încheiat de un semnal are codul de ieșire
-    `128` + numărul semnalului (`2`, `3` și `9`). <small>→ [Parametri speciali](#special-parameters---and-) · [Semnale](#signals)</small>
-
-62. **Curățenie**:
-    1. încheiați toate procesele `sleep` cu **o singură** comandă (căutați în `man pkill` cum potriviți numele exact);
+    1. încheiați toate procesele `sleep` și `yes` cu **o singură** comandă;
     2. ștergeți `~/.local/bin/hello`, `~/lab04/first`, `~/lab04/trips`, `glob/photo4.png`, `glob/photo5.png`,
        `glob/photo6.png`, `found.txt`, `list.txt`, `errors.txt`, `all.txt` și `sorted.txt` cu o singură comandă `rm`,
        fără erori pentru cele care nu există (folosiți `{...}` pentru poze);
     3. eliminați cu `nano` aliasul `lt` de la finalul fișierului `~/.bashrc`.
 
-    **Verificare:** `pgrep sleep` nu afișează nimic, `ls ~/lab04` arată doar fișierele din exercițiul 1, iar
-    `ls ~/lab04/glob` arată aceleași 8 nume ca înainte de exercițiul 46. <small>→ [Gestionarea fișierelor](/docs/labs/02#managing-files)</small>
+    <details className="reveal">
+    <summary>Indiciu</summary>
+
+    `man pkill`: căutați cum potriviți numele exact; `man rm`: opțiunile `-r` și `-f`.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    1. `pkill -x 'sleep|yes'`: `pgrep -x 'sleep|yes'` nu afișează nimic.
+    2. `ls ~/lab04` arată doar fișierele din exercițiul 1, iar `ls ~/lab04/glob` arată 8 nume: `docs` și 7 fișiere.
+
+    </details>
+
+### 📝 Provocări {/* #challenges */}
+
+Aceste exerciții seamănă cu cele de la examen. Fiecare vă dă un **rezultat** de atins, dar nu și pașii: voi alegeți
+comenzile. Fiecare se termină cu **Verificarea** după care va fi notat.
+
+Toate provocările pornesc de la aceeași pregătire, cea pe care o veți găsi la examen: directorul `~/exam`, cu un script
+care tratează `SIGINT` și un director cu fișiere pentru globuri. Copiați și rulați aceste comenzi înainte de prima
+provocare; rulați-le din nou ca să recăpătați fișierele originale:
+
+```bash
+mkdir -p ~/exam/glob/docs/2026
+cd ~/exam
+cat > stubborn.sh << 'EOF'
+#!/bin/bash
+trap 'echo "No interruptions please"' SIGINT
+while true; do
+    echo "working"
+    sleep 1
+done
+EOF
+cd ~/exam/glob
+touch notes.txt todo.txt report.md photo1.png photo2.png photo3.png photoA.png docs/plan.txt docs/2026/exam.txt
+cd ~/exam
+```
+
+La final, eliminați totul cu:
+
+```bash
+pkill -x sleep
+rm -rf ~/exam
+```
+
+42. **Ignorați și restaurați**: Modificați `~/exam/stubborn.sh` astfel încât `kill` cu semnalul lui implicit să nu-i
+    facă nimic, dar `SIGKILL` să-l încheie în continuare. Apoi, în shell-ul vostru, faceți ca
+    <kbd>Ctrl</kbd>+<kbd>C</kbd> la prompt să afișeze `Not now` și reveniți la acțiunea implicită.
+    <small>→ [Tratarea unui semnal](#handling-a-signal-trap)</small>
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    1. După `bash stubborn.sh &` (redirectați-i ieșirea dacă vă deranjează), `kill %1` nu face nimic: `jobs` îl arată
+       tot `Running`; `kill -KILL %1` îl încheie (`Killed`).
+    2. Cât timp rutina de tratare este setată, `trap -p SIGINT` afișează o linie cu comanda care afișează `Not now`, de
+       exemplu `trap -- 'echo "Not now"' SIGINT`; după restaurare, nu afișează nimic.
+
+    </details>
+
+43. **Omorâți shell-ul**: Arătați că job-urile unui shell rulează în continuare, fără terminal, când shell-ul este
+    omorât cu `SIGKILL`, folosind **un singur** `ps` care selectează sesiunea shell-ului omorât. Apoi încheiați
+    job-urile.
+    <small>→ [Închiderea terminalului](#closing-the-terminal-sighup-and-nohup)</small>
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    1. Într-un terminal nou, `echo $$`, `sleep 1000 &` și `sleep 2000 &`; dintr-un alt terminal, `kill -KILL <PID>`:
+       fereastra se închide.
+    2. `ps -s <PID> -o pid,ppid,sid,tty,comm` listează cele două procese `sleep`, cu `TT` `?` și un părinte nou (PID-ul
+       `1` sau `systemd --user`).
+    3. `kill` cu cele două PID-uri sau `pkill -x sleep`: `pgrep -x sleep` nu afișează nimic.
+
+    </details>
+
+44. **De ce cd este intern**: Fedora are și un program numit `cd`, în `/usr/bin`. Arătați, cu comenzi, că nu poate
+    schimba directorul curent al shell-ului vostru și explicați de ce.
+    <small>→ [Comenzi interne și externe](#built-in-and-external-commands)</small>
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    1. `type -a cd` afișează `cd is a shell builtin` și `cd is /usr/bin/cd`.
+    2. Din `~`, `/usr/bin/cd /tmp` urmat de `pwd` afișează `/home/student`.
+    3. Explicația: `/usr/bin/cd` a rulat ca proces copil, și-a schimbat doar propriul director curent, apoi s-a
+       încheiat.
+
+    </details>
+
+45. **Un mediu gol**: Rulați comenzi cu un mediu **gol** și aflați ce mai au.
+    <small>→ [Variabile de mediu](#environment-variables)</small>
+
+    1. afișați `HOME` și `PATH` dintr-un `bash` pornit cu un mediu gol;
+    2. rulați `ls` într-un `bash` pornit cu un mediu gol;
+    3. afișați ora din Tokyo cu `/usr/bin/date`, pornit cu un mediu care conține **doar** `TZ`.
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    1. `env -i bash -c 'echo "[$HOME] [$PATH]"'`: `HOME` este gol, iar `PATH` are o valoare implicită pe care `bash`
+       o setează singur.
+    2. `env -i bash -c 'ls'` listează fișierele: `bash` a găsit `ls` în `PATH`-ul lui implicit.
+    3. `env -i TZ=Asia/Tokyo /usr/bin/date` afișează ora din Tokyo.
+
+    </details>
+
+46. **PID-uri în background**: Porniți pipe-ul `sleep 300 | sleep 400` în background, aflați PID-ul fiecăruia dintre
+    procesele lui și încheiați-le pe amândouă cu **un singur** `kill` care folosește ID-ul de job.
+    <small>→ [Pornirea unui job](#starting-a-job-) · [Sesiuni și grupuri de procese](#sessions-and-process-groups)</small>
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    1. `$!` este PID-ul lui `sleep 400`, ultimul proces din pipe; `jobs -l` arată ambele PID-uri.
+    2. `kill %1`: `pgrep -a sleep` nu-l mai arată pe niciunul.
+
+    **De ce:** `kill %1` trimite semnalul întregului grup de procese al job-ului.
+
+    </details>
+
+47. **Numărați cu globuri**: În `/usr/bin`, fără `ls` sau `find`, folosind doar un glob, afișați câte unul pe linie și
+    numărați: programele al căror nume începe cu `g` și are exact 4 caractere, apoi programele al căror nume se termină
+    cu o cifră.
+    <small>→ [Globbing](#globbing) · [Pipe-uri](/docs/labs/03#pipes-)</small>
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    1. `printf '%s\n' g??? | wc -l` afișează același număr ca `find /usr/bin -maxdepth 1 -name 'g???' | wc -l`; lista
+       conține `gzip` și `grep`.
+    2. `printf '%s\n' *[0-9]` listează, printre altele, `python3`, iar numărul lor este același ca
+       `find /usr/bin -maxdepth 1 -name '*[0-9]' | wc -l`.
+
+    </details>
+
+48. **Un alt shell**: Instalați `zsh` și aflați cum diferă de `bash` la globuri și variabile, în `~/exam/glob`:
+    `echo *.pdf`, `echo docs/**/*.txt` și `printf '[%s]\n' $NAME` cu `NAME="Alice   Smith"`.
+    <small>→ [Globbing](#globbing) · [Ghilimele și caracterul `\`](#quoting-and-escaping)</small>
+
+    <details className="reveal">
+    <summary>Indiciu</summary>
+
+    `sudo dnf install zsh`, apoi `zsh` (dacă afișează un meniu de configurare, apăsați <kbd>q</kbd>); comparați cu un
+    `bash` **nou**, în care `globstar` este dezactivat.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    | Comandă                 | `zsh`                              | `bash`                            |
+    | ----------------------- | ---------------------------------- | --------------------------------- |
+    | `echo *.pdf`            | `zsh: no matches found: *.pdf`     | `*.pdf`                           |
+    | `echo docs/**/*.txt`    | `docs/2026/exam.txt docs/plan.txt` | `docs/2026/exam.txt`              |
+    | `printf '[%s]\n' $NAME` | un cuvânt, `[Alice   Smith]`       | două cuvinte, `[Alice]` `[Smith]` |
+
+    </details>
+
+49. **Codul de ieșire al unui semnal**: Aflați codul de ieșire al unui proces încheiat de <kbd>Ctrl</kbd>+<kbd>C</kbd>,
+    de <kbd>Ctrl</kbd>+<kbd>\\</kbd> și de `SIGKILL` și regula care le leagă.
+    <small>→ [Parametri speciali](#special-parameters---and-) · [Semnale](#signals)</small>
+
+    <details className="reveal">
+    <summary>Indiciu</summary>
+
+    `bash -c 'kill -KILL $$'` este un shell care își trimite singur `SIGKILL`.
+
+    </details>
+
+    <details className="reveal">
+    <summary>Verificare</summary>
+
+    1. `sleep 100` și <kbd>Ctrl</kbd>+<kbd>C</kbd>: `echo $?` afișează `130`.
+    2. Cu <kbd>Ctrl</kbd>+<kbd>\\</kbd>: `131`.
+    3. `bash -c 'kill -KILL $$'`: `137`.
+
+    **De ce:** un proces încheiat de un semnal are codul de ieșire `128` + numărul semnalului (`2`, `3` și `9`).
+
+    </details>
 
 ## Întrebări de recapitulare {/* #wrap-up-questions */}
 
 Folosiți **ultimele 5 minute** ale laboratorului ca să răspundeți la aceste întrebări împreună cu colegii și cu
-asistentul. La ultima nu există răspunsuri greșite.
+asistentul. La ultimele două nu există răspunsuri greșite.
 
 1. Care este diferența dintre un **terminal**, un **emulator de terminal** și un **shell**?
-2. Care este diferența dintre `SIGTERM` și `SIGKILL`? De ce nu poate fi tratat `SIGKILL`?
-3. Ce se întâmplă când apăsați <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>Z</kbd> și <kbd>Ctrl</kbd>+<kbd>D</kbd>?
-4. Care este diferența dintre un **ID de job** și un **PID**?
-5. De ce se încheie job-urile unui terminal când îl închideți? Cum puteți lăsa unul să ruleze în continuare?
-6. Care este diferența dintre o **variabilă de shell** și o **variabilă de mediu**?
-7. De ce nu poate un proces copil să schimbe o variabilă a părintelui?
-8. Care este diferența dintre `"$NAME"` și `'$NAME'`?
-9. De ce nu rulează shell-ul un program din directorul curent fără `./`?
+2. Care este diferența dintre `SIGTERM` și `SIGKILL`? Ce fac <kbd>Ctrl</kbd>+<kbd>C</kbd>,
+   <kbd>Ctrl</kbd>+<kbd>Z</kbd> și <kbd>Ctrl</kbd>+<kbd>D</kbd>?
+3. Care este diferența dintre un **ID de job** și un **PID**?
+4. De ce se încheie job-urile unui terminal când îl închideți? Cum puteți lăsa unul să ruleze în continuare?
+5. Ce schimbă **niceness**-ul unui proces și când contează?
+6. Care este diferența dintre o **variabilă de shell** și o **variabilă de mediu**? De ce nu poate un proces copil să
+   schimbe o variabilă a părintelui?
+7. Care este diferența dintre `"$NAME"` și `'$NAME'`?
+8. De ce nu rulează shell-ul un program din directorul curent fără `./`?
+9. Care a fost partea cea mai grea a laboratorului?
 10. Care dintre tastele, globurile sau scurtăturile din acest laborator credeți că le veți folosi cel mai des?

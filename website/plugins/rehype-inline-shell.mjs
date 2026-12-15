@@ -11,7 +11,7 @@ const PROGRAMS = new Set([
   "git", "less", "more", "sudo", "su", "apt", "dnf", "snap", "flatpak", "curl", "wget", "ssh", "ssh-keygen",
   "wc", "grep", "head", "tail", "sort", "uniq", "cut", "tr", "sed", "awk", "find", "which", "man", "od",
   "bash", "sh", "python3", "java", "javac", "node", "strace", "stat", "chmod", "chown", "chgrp", "umask",
-  "ps", "pstree", "pgrep", "kill", "killall", "top", "htop", "jobs", "fg", "bg", "sleep", "tee", "tree",
+  "ps", "pstree", "pgrep", "kill", "killall", "top", "htop", "nice", "renice", "taskset", "jobs", "fg", "bg", "sleep", "tee", "tree",
   "id", "whoami", "groups", "getent", "passwd", "useradd", "usermod", "userdel", "groupadd", "gpasswd",
   "export", "source", "env", "type", "history", "readlink", "ln", "du", "df", "tar", "xargs",
   "vi", "tac", "column", "rev", "nl", "jq", "set", "vimtutor",
