@@ -84,74 +84,109 @@
 // Tunnels: USB4 and Thunderbolt
 // ---------------------------------------------------------------------------
 
-// one cable between a laptop and a dock, with packets of three kinds inside;
-// the dock gives each kind out on its own port.
-// `step` 1: USB, 2: + DisplayPort, 3: + PCIe
+// one cable between a laptop and a dock: the links come in on the left, the
+// router in the laptop wraps their data in USB4 packets with a header (the
+// number of the tunnel), the packets take turns on the cable, the router in
+// the dock unwraps them and gives each link out on its own port.
+// `n`: how many links are shown (1 USB, 2 + DisplayPort, 3 + PCIe);
+// `phase`: 0 nothing marked, 1 wrap, 2 share the cable, 3 unwrap
 #let kinds = (
-  usb: (accent, [USB], 1),
+  usb: (accent, [USB 3], 1),
   dp: (ok-color, [DisplayPort], 2),
   pcie: (changed, [PCIe], 3),
 )
-#let tunnel(step) = drawing(width: 470pt, height: 130pt, {
-  let shown(k) = kinds.at(k).at(2) <= step
-  // the laptop and the cable, both centered on y = 70pt
-  at(0pt, 35pt, unit(kind: "dark", width: 70pt, height: 70pt, size: 0.75em, icon: "💻")[laptop])
-  at(70pt, 58pt, box(width: 232pt, height: 24pt, radius: 12pt, fill: luma(240), stroke: 1pt + luma(140)))
-  at(96pt, 40pt, text(size: 0.65em, weight: "bold")[one USB-C cable: USB4 / Thunderbolt])
-  let order = ("usb", "dp", "pcie", "usb", "pcie", "dp", "pcie", "usb", "dp", "pcie", "usb")
-  for (i, k) in order.enumerate() {
+#let tunnel-ids = (dp: 1, pcie: 2, usb: 3)
+#let tunnel-packet(k) = box(height: 12pt, stack(
+  dir: ltr,
+  box(width: 7pt, height: 12pt, radius: (left: 2pt), fill: luma(90), align(center + horizon, text(
+    size: 0.4em,
+    fill: white,
+    weight: "bold",
+    str(tunnel-ids.at(k)),
+  ))),
+  box(width: 13pt, height: 12pt, radius: (right: 2pt), fill: kinds.at(k).at(0)),
+))
+#let tunnel(n, phase) = drawing(width: 470pt, height: 150pt, {
+  let shown(k) = kinds.at(k).at(2) <= n
+  let rows = (("dp", 22pt, [🎮 GPU]), ("pcie", 56pt, [#cpu-icon CPU]), ("usb", 90pt, [🔌 USB controller]))
+  let outs = (("dp", 22pt, [🖥️ monitor]), ("pcie", 56pt, [💾 SSD, 🎮 GPU]), ("usb", 90pt, [⌨️ keyboard]))
+  // the laptop side: each link comes to the router as it is
+  at(0pt, 0pt, text(size: 0.6em, weight: "bold")[💻 laptop])
+  for (k, y, who) in rows {
     if shown(k) {
-      at(80pt + i * 20pt, 64pt, box(width: 14pt, height: 12pt, radius: 2pt, fill: kinds.at(k).at(0)))
+      let (c, name, _) = kinds.at(k)
+      at(0pt, y - 11pt, box(width: 58pt, height: 22pt, radius: 3pt, stroke: 0.8pt + c, inset: (x: 3pt), align(
+        left + horizon,
+        text(size: 0.5em)[#who \ #text(weight: "bold", fill: c, name)],
+      )))
+      at(66pt, y - 5pt, box(width: 14pt, height: 10pt, radius: 2pt, fill: c))
+      wire((58pt, y), (90pt, y), stroke: 1.2pt + c)
     }
   }
-  // the legend, under the cable
-  at(80pt, 90pt, {
-    set text(size: 0.6em)
-    for (k, v) in kinds {
-      if shown(k) {
-        box(width: 9pt, height: 8pt, radius: 1.5pt, fill: v.at(0))
-        h(0.3em)
-        v.at(1)
-        h(1em)
-      }
-    }
-  })
-  // the dock: the cable comes in on the left (y = 70pt), each kind leaves on
-  // its own port on the right (y = 40, 70, 100pt)
-  at(302pt, 20pt, box(width: 70pt, height: 100pt, radius: 0.35em, fill: accent-fill, stroke: 1pt + accent))
-  at(308pt, 24pt, text(size: 0.65em, weight: "bold", fill: accent)[🔌 dock])
-  let outs = (("dp", 40pt, [🖥️ monitor]), ("pcie", 70pt, [💾 SSD, 🎮 GPU]), ("usb", 100pt, [⌨️ keyboard]))
+  // the two routers; the one at work is dark
+  let router(x, title, sub, on) = at(x, 6pt, unit(kind: if on { "dark" } else { "unit" }, width: 56pt, height: 100pt, size: 0.55em, sub: sub)[USB4 \ router \ #title])
+  router(90pt, [📦 wrap], [adds a header], phase == 1)
+  router(318pt, [📭 unwrap], [reads, removes it], phase == 3)
+  // the cable, with the packets of the tunnels taking turns
+  at(146pt, 46pt, box(width: 172pt, height: 20pt, radius: 10pt, fill: luma(240), stroke: if phase == 2 { 2pt + accent } else {
+    1pt + luma(140)
+  }))
+  let order = ("dp", "pcie", "usb", "dp", "pcie", "dp", "usb").filter(shown)
+  for (i, k) in order.enumerate() { at(152pt + i * 23pt, 50pt, tunnel-packet(k)) }
+  at(150pt, 30pt, text(size: 0.55em, weight: "bold")[one USB-C cable: 40 or 80 Gbit/s, shared])
+  // the dock side: each link rebuilt, on its own port
+  at(380pt, 0pt, text(size: 0.6em, weight: "bold")[🔌 dock])
   for (k, y, what) in outs {
-    let (c, name, at-step) = kinds.at(k)
     if shown(k) {
-      // inside the dock: from the cable to the port
-      wire((308pt, 70pt), (348pt, y), stroke: 1.2pt + c)
-      at(348pt, y - 4pt, box(width: 18pt, height: 8pt, radius: 1.5pt, fill: c))
-      // out of the dock: to the device
-      line-arrow((372pt, y), (396pt, y), color: c, thickness: 1.2pt)
-      at(398pt, y - 13pt, box(width: 72pt, height: 26pt, inset: (x: 3pt), radius: 3pt, stroke: 0.8pt + c, align(
+      let (c, name, _) = kinds.at(k)
+      wire((374pt, y), (404pt, y), stroke: 1.2pt + c)
+      at(386pt, y - 5pt, box(width: 14pt, height: 10pt, radius: 2pt, fill: c))
+      at(404pt, y - 11pt, box(width: 66pt, height: 22pt, radius: 3pt, stroke: 0.8pt + c, inset: (x: 3pt), align(
         left + horizon,
-        text(size: 0.55em)[#text(weight: "bold", fill: c, name) \ #what],
+        text(size: 0.5em)[#text(weight: "bold", fill: c, name) \ #what],
       )))
     }
+  }
+  // one packet, made big, from the wrap step on
+  if phase >= 1 {
+    let big(w, fill, body, radius) = box(width: w, height: 26pt, radius: radius, fill: fill, align(center + horizon, text(
+      size: 0.55em,
+      weight: "bold",
+      fill: white,
+      body,
+    )))
+    at(110pt, 114pt, text(size: 0.55em, weight: "bold")[one USB4 packet:])
+    at(196pt, 108pt, stack(
+      dir: ltr,
+      big(80pt, luma(90), [header: tunnel 1], (left: 4pt)),
+      big(150pt, kinds.dp.at(0), [a piece of the DisplayPort data], (right: 4pt)),
+    ))
+    at(196pt, 137pt, text(size: 0.5em, fill: luma(80))[which tunnel it belongs to])
+    at(276pt, 137pt, text(size: 0.5em, fill: luma(80))[the original data, not changed])
   }
 })
 
 #slide[
   == 🚇 Tunnels
-  USB4 and Thunderbolt carry other links inside one cable
+  USB4 and Thunderbolt carry other links inside one cable: the cable only moves USB4 packets
 
-  #only(1, tunnel(1))
-  #only(2, tunnel(2))
-  #only("3-", tunnel(3))
+  #only(1, tunnel(1, 0))
+  #only(2, tunnel(2, 0))
+  #only(3, tunnel(3, 0))
+  #only(4, tunnel(3, 1))
+  #only(5, tunnel(3, 2))
+  #only("6-", tunnel(3, 3))
 
-  #v(0.2em)
+  #set text(size: 0.85em)
   #only(1)[💡 a fast cable carries data in small packets, like a network]
   #only(2)[💡 packets for the monitor travel next to the USB ones: one cable, one more screen]
-  #only("3-")[💡 PCIe packets too: a GPU or an SSD in an external box works as if it were inside]
+  #only(3)[💡 PCIe packets too: a GPU or an SSD in an external box works as if it were inside]
+  #only(4)[💡 *wrap*: the router cuts each link's data in pieces and adds a *header*: the number of its tunnel]
+  #only(5)[💡 *share*: all the packets take turns on the same wires; the monitor gets its part first, the rest is shared]
+  #only(6)[💡 *unwrap*: the dock reads the header, removes it, and sends the data to its port: the monitor sees DisplayPort]
 
-  #only(4, place(center + horizon, info(width: 340pt)[Docks][
-    a dock is a small hub at the end of the cable: it unpacks each kind and gives it out on its own port
+  #only("7-", place(bottom + center, dy: -0.4em, info(width: 420pt)[USB4 is Thunderbolt][
+    Intel gave *Thunderbolt 3* to the USB group and it became *USB4*; Thunderbolt 4 and 5 are USB4 with stricter rules. USB 3 is just one of the passengers
   ]))
 ]
 

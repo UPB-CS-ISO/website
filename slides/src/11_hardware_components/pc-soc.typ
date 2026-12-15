@@ -353,27 +353,200 @@
   pin(103pt, 80pt, text(size: 0.55em, fill: changed)[over PCIe])
 })
 
-// SoC: one memory for everyone, nothing to copy
-#let soc-memories = drawing(width: 205pt, height: 92pt, {
-  at(0pt, 0pt, unit(icon: cpu-icon, width: 62pt, height: 32pt, size: 0.7em)[CPU])
-  at(71pt, 0pt, unit(icon: "🎮", width: 62pt, height: 32pt, size: 0.7em)[GPU])
-  at(142pt, 0pt, unit(icon: "🤖", width: 62pt, height: 32pt, size: 0.7em)[NPU])
-  at(0pt, 54pt, unit(kind: "slot", width: 205pt, height: 38pt, size: 0.7em)[🧮 one RAM for all #h(0.6em) #data-tag])
-  for x in (31pt, 102pt, 173pt) { link-line((x, 32pt), (x, 54pt), on: true) }
+// SoC: CPU, GPU and NPU baked into one chip, the RAM on the same package;
+// one memory for everyone, nothing to copy
+#let soc-memories = drawing(width: 205pt, height: 100pt, {
+  at(0pt, 0pt, box(width: 205pt, height: 100pt, radius: 4pt, fill: luma(238), stroke: 1pt + luma(150)))
+  at(5pt, 2pt, text(size: 0.5em, fill: luma(90), weight: "bold")[one package])
+  at(5pt, 12pt, box(width: 195pt, height: 52pt, radius: 0.4em, fill: white, stroke: 1.2pt + accent, clip: true, block(
+    width: 100%,
+    fill: accent,
+    inset: (x: 0.4em, y: 0.15em),
+    text(size: 0.5em, fill: white, weight: "bold")[one chip: the SoC],
+  )))
+  at(11pt, 28pt, unit(icon: cpu-icon, width: 58pt, height: 30pt, size: 0.65em)[CPU])
+  at(73pt, 28pt, unit(icon: "🎮", width: 58pt, height: 30pt, size: 0.65em)[GPU])
+  at(135pt, 28pt, unit(icon: "🤖", width: 58pt, height: 30pt, size: 0.65em)[NPU])
+  at(5pt, 72pt, unit(kind: "slot", width: 195pt, height: 24pt, size: 0.65em)[🧮 one RAM for all #h(0.6em) #data-tag])
+  for x in (40pt, 102pt, 164pt) { link-line((x, 58pt), (x, 72pt), on: true) }
 })
 
 #slide[
   == Unified Memory
-  In an SoC, the CPU and the GPU share the same RAM
+  In an SoC, the CPU, the GPU and the NPU are baked into *one chip* and share the same RAM
 
   #grid(
     columns: (1fr, 1fr),
     column-gutter: 0.8em,
     way([🖥️ PC], [CPU and GPU: two memories], pc-memories, [the image is copied to the GPU first], color: rgb("c26a2f")),
-    uncover("2-", way([📱 SoC], [one memory for all], soc-memories, [no copy: everyone sees the same image])),
+    uncover("2-", way([📱 SoC], [one chip, one memory for all], soc-memories, [no copy: everyone sees the same image])),
   )
 
   #only("3-", place(bottom + center, dy: 1.2em, popup(width: 420pt, kind: "info")[The trade-off][
     a graphics card has its own, very fast memory (_VRAM_); in an SoC the GPU shares the RAM speed and size with everyone
+  ]))
+]
+
+// PC with an integrated GPU: the GPU is inside the CPU chip (dark), the RAM
+// stays outside, on the motherboard (gray); `step` 2- shows in orange the
+// pages of the RAM the iGPU takes when it needs them
+#let igpu-memories(step) = drawing(width: 205pt, height: 114pt, {
+  // the motherboard: only a dashed outline, so the chip and the RAM stand out
+  at(0pt, 0pt, box(width: 205pt, height: 114pt, radius: 4pt, stroke: (paint: luma(160), thickness: 0.8pt, dash: "dashed")))
+  at(5pt, 2pt, text(size: 0.5em, fill: luma(110), weight: "bold")[motherboard])
+  // the chip: dark, with white parts inside
+  let part(x, w, icon, name) = at(x, 26pt, box(width: w, height: 28pt, radius: 0.3em, fill: white, align(
+    center + horizon,
+    text(size: 0.6em, weight: "bold", fill: accent)[#icon #name],
+  )))
+  at(5pt, 12pt, box(width: 195pt, height: 48pt, radius: 0.4em, fill: accent))
+  at(10pt, 14pt, text(size: 0.5em, fill: white, weight: "bold")[one chip])
+  part(11pt, 88pt, cpu-icon, [CPU cores])
+  part(106pt, 88pt, "🎮", [iGPU])
+  // the memory bus, out of the chip
+  for x in (55pt, 150pt) { wire((x, 60pt), (x, 76pt), stroke: 2.5pt + luma(150)) }
+  pin(103pt, 68pt, text(size: 0.5em, weight: "bold", fill: luma(100))[memory bus])
+  // the RAM sticks, outside the chip
+  let ram(x, w, body, on: false) = at(x, 76pt, box(
+    width: w,
+    height: 24pt,
+    radius: 0.3em,
+    fill: if on { changed-fill } else { luma(235) },
+    stroke: if on { 1.5pt + changed } else { 0.8pt + luma(140) },
+    align(center + horizon, text(size: 0.55em, weight: "bold", fill: if on { changed.darken(15%) } else { black }, body)),
+  ))
+  if step >= 3 {
+    // split in the BIOS: the RAM looks like two RAMs, one for each
+    ram(5pt, 124pt)[🧮 RAM for the CPU]
+    ram(135pt, 65pt, on: true)[🧮 RAM \ for the iGPU]
+    at(5pt, 102pt, text(size: 0.5em, weight: "bold", fill: changed)[split in the BIOS: two separate RAMs, the size is fixed])
+  } else if step == 2 {
+    // the RAM as pages: the iGPU takes pages (orange) when it needs them
+    ram(5pt, 195pt)[]
+    at(10pt, 83pt, text(size: 0.55em, weight: "bold")[🧮 RAM])
+    let gpu-pages = (1, 2, 6, 9, 10)
+    for i in range(12) {
+      let on = i in gpu-pages
+      at(52pt + i * 12pt, 81pt, box(width: 10pt, height: 14pt, radius: 1pt, fill: if on { changed } else { white }, stroke: 0.6pt + if on {
+        changed
+      } else { luma(140) }))
+    }
+    at(5pt, 102pt, text(size: 0.5em)[#box(width: 6pt, height: 6pt, fill: white, stroke: 0.6pt + luma(140)) for the CPU #h(0.8em) #box(width: 6pt, height: 6pt, fill: changed) for the iGPU, taken when it needs it])
+  } else {
+    ram(5pt, 195pt)[🧮 RAM sticks, shared #h(0.4em) #data-tag]
+  }
+})
+
+#slide[
+  == Integrated GPUs
+  Most PCs and laptops have a GPU inside the CPU chip: the RAM is shared, but it is not on the chip
+
+  #grid(
+    columns: (1fr, 1fr),
+    column-gutter: 1em,
+    [
+      #only(1, way([💻 PC with an iGPU], [GPU in the CPU chip], igpu-memories(1), [no copy over PCIe]))
+      #only(2, way([💻 PC with an iGPU], [GPU in the CPU chip], igpu-memories(2), [no copy over PCIe]))
+      #only("3-", way([💻 PC with an iGPU], [GPU in the CPU chip], igpu-memories(3), [no copy over PCIe]))
+    ],
+    [
+      #set text(size: 0.8em)
+      #list[Intel Graphics / Arc, AMD Radeon (Ryzen): *no VRAM*, the iGPU uses the RAM sticks on the motherboard]
+      #uncover("2-", list[some chips do *not split* the RAM: the iGPU takes pages when it needs them (Intel)])
+      #uncover("3-", list[some chips *split* it in the BIOS: a fixed part only for the iGPU, missing from `free` (AMD)])
+      #uncover("4-", list[the RAM is *outside the chip*, on a narrow bus shared with the CPU: the iGPU waits for data])
+      #uncover("4-")[
+        #v(0.3em)
+        #text(weight: "bold")[How fast can the GPU read its memory?]
+        #bar-chart(
+          (
+            ([graphics card], 1792, [≈ 1800 GB/s]),
+            ([SoC (M4 Max)], 546, [≈ 550 GB/s]),
+            ([laptop iGPU], 136, [≈ 135 GB/s]),
+            ([desktop iGPU], 90, [≈ 90 GB/s]),
+          ),
+          600,
+          width: 110pt,
+          start: none,
+          on: 3,
+          name-width: 6.5em,
+          size: 0.85em,
+        )
+      ]
+    ],
+  )
+]
+
+// how three chips give the RAM to the GPU: the chip(s) at the top (dark),
+// the RAM as pages at the bottom; orange pages belong to the GPU.
+// `kind`: "intel" (one chip, pages taken when needed), "nvidia" (a CPU and
+// a GPU chip in one package, every page shared), "amd" (a fixed part
+// split in the BIOS into two RAMs, plus pages taken when needed)
+#let share-drawing(kind) = drawing(width: 150pt, height: 124pt, {
+  let dark-part(x, y, w, h, title) = {
+    at(x, y, box(width: w, height: h, radius: 0.35em, fill: accent))
+    at(x + 4pt, y + 2pt, text(size: 0.6em, fill: white, weight: "bold", title))
+  }
+  let white-part(x, y, w, body) = at(x, y, box(width: w, height: 22pt, radius: 0.3em, fill: white, align(
+    center + horizon,
+    text(size: 0.62em, weight: "bold", fill: accent, body),
+  )))
+  // the outline: the motherboard, or the package for Nvidia
+  let outline-label = if kind == "nvidia" { [one package] } else { [motherboard] }
+  at(0pt, 0pt, box(width: 150pt, height: 124pt, radius: 4pt, stroke: (paint: luma(160), thickness: 0.8pt, dash: "dashed")))
+  at(4pt, 2pt, text(size: 0.55em, fill: luma(110), weight: "bold", outline-label))
+  if kind == "nvidia" {
+    dark-part(4pt, 14pt, 60pt, 44pt, [CPU chip])
+    dark-part(86pt, 14pt, 60pt, 44pt, [GPU chip])
+    white-part(8pt, 31pt, 52pt, [#cpu-icon Arm])
+    white-part(90pt, 31pt, 52pt, [🎮 GPU])
+    wire((64pt, 42pt), (86pt, 42pt), stroke: 2.5pt + changed)
+    pin(75pt, 30pt, text(size: 0.5em, weight: "bold", fill: changed)[NVLink])
+  } else {
+    dark-part(4pt, 14pt, 142pt, 44pt, [one chip])
+    white-part(9pt, 31pt, 64pt, [#cpu-icon CPU])
+    white-part(77pt, 31pt, 64pt, [🎮 GPU])
+  }
+  // the memory bus
+  for x in (34pt, 116pt) { wire((x, 58pt), (x, 74pt), stroke: 2.5pt + luma(150)) }
+  // the RAM, as pages; orange pages belong to the GPU
+  let page(x, on) = at(x, 78pt, box(width: 11.6pt, height: 16pt, radius: 1pt, fill: if on { changed } else { white }, stroke: 0.6pt + if on {
+    changed
+  } else { luma(140) }))
+  let note(body) = at(4pt, 103pt, text(size: 0.55em, weight: "bold", fill: changed, body))
+  if kind == "amd" {
+    // split in the BIOS: two RAMs, the GPU may still borrow pages of the other
+    at(4pt, 74pt, box(width: 94pt, height: 24pt, radius: 0.3em, fill: luma(235), stroke: 0.8pt + luma(140)))
+    for i in range(6) { page(8pt + i * 14.6pt, i == 3) }
+    at(102pt, 74pt, box(width: 44pt, height: 24pt, radius: 0.3em, fill: changed-fill, stroke: 1.5pt + changed, align(
+      center + horizon,
+      text(size: 0.5em, weight: "bold", fill: changed.darken(15%))[RAM for \ the GPU],
+    )))
+    note[split in the BIOS, \ plus pages when needed]
+  } else {
+    at(4pt, 74pt, box(width: 142pt, height: 24pt, radius: 0.3em, fill: luma(235), stroke: 0.8pt + luma(140)))
+    let gpu = if kind == "intel" { (1, 4, 5, 8) } else { (0, 2, 3, 5, 6, 8) }
+    for i in range(10) { page(8pt + i * 13.6pt, i in gpu) }
+    if kind == "nvidia" { note[128 GB, the CPU and \ the GPU use the same pages] } else {
+      note[not split: the GPU takes \ pages when it needs them]
+    }
+  }
+})
+
+#slide[
+  == Who Gets the RAM?
+  Three ways to share the RAM between the CPU and the GPU
+
+  #set text(size: 0.85em)
+  #grid(
+    columns: (1fr, 1fr, 1fr),
+    column-gutter: 0.6em,
+    way([Intel], [Panther Lake], share-drawing("intel"), [only what it needs]),
+    uncover("2-", way([Nvidia], [DGX Spark (GB10)], share-drawing("nvidia"), [one memory, two chips])),
+    uncover("3-", way([AMD], [Ryzen], share-drawing("amd"), [a fixed part + more])),
+  )
+
+  #only("4-", place(bottom + center, dy: 0.6em, info(width: 420pt)[In Linux][
+    the GPU driver (`xe`, `nvidia`, `amdgpu`) decides which pages the GPU gets; the part split in the BIOS is missing from `free`
   ]))
 ]
